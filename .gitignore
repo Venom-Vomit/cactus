@@ -95,3 +95,4 @@ needle-ui.*
 *.vocab 
 *.model
 *.cact
+.worktrees/

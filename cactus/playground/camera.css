@@ -55,3 +55,21 @@
 .obj-box.new .obj-tag { background: #f0883e; }
 
 @keyframes obj-box-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+.zone-box {
+  position: absolute;
+  border: 2px dashed #a371f7;
+  border-radius: 4px;
+  background: rgba(163, 113, 247, 0.08);
+}
+.zone-tag {
+  position: absolute;
+  top: -20px;
+  left: -2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #0d1117;
+  background: #a371f7;
+  border-radius: 4px;
+  white-space: nowrap;
+}

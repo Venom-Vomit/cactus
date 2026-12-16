@@ -71,12 +71,15 @@ header {
 .header-nav {
   display: flex;
   align-items: center;
+  gap: 12px;
   margin-left: 12px;
   padding-left: 12px;
   border-left: 1px solid var(--border);
 }
 
 .nav-current { color: var(--muted-foreground); font-size: 14px; }
+a.nav-current { text-decoration: none; transition: color 150ms; }
+a.nav-current:hover { color: var(--foreground); }
 .header-spacer { flex: 1; }
 
 .tools-toggle {

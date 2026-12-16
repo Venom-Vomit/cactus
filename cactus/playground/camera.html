@@ -20,6 +20,7 @@
         </a>
         <nav class="header-nav">
           <span class="nav-current">Mirage Camera</span>
+          <a class="nav-current" href="/admin">Admin</a>
         </nav>
         <div class="header-spacer"></div>
         <span class="model-name" id="modelName"></span>
@@ -35,6 +36,7 @@
       <div class="camera-video-wrap">
         <video id="video" autoplay playsinline muted></video>
         <canvas id="canvas" hidden></canvas>
+        <div class="camera-overlay" id="zoneOverlay"></div>
         <div class="camera-overlay" id="overlay"></div>
       </div>
       <div class="input-row">
@@ -48,6 +50,7 @@
       <div class="side-list" id="rightList"></div>
     </section>
   </main>
+  <script src="/detect.js"></script>
   <script src="/camera.js"></script>
 </body>
 </html>

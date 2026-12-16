@@ -3,11 +3,63 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 _DIR = Path(__file__).parent
+_CONFIG_PATH = _DIR / "admin_config.json"
 _STATIC = {"/": "camera.html", "/camera.html": "camera.html",
            "/camera.js": "camera.js", "/camera.css": "camera.css", "/style.css": "style.css"}
 _CTYPE = {".html": "text/html; charset=utf-8",
           ".js": "application/javascript; charset=utf-8",
           ".css": "text/css; charset=utf-8"}
+
+_DEFAULT_CONFIG = {
+    "roles": {
+        "human": ["person", "human", "man", "woman", "boy", "girl", "child", "face", "people"],
+        "bed": ["bed"],
+        "knife": ["knife"],
+    },
+    "zones": [],
+}
+
+
+def _validate_config(data):
+    if not isinstance(data, dict) or set(data) != {"roles", "zones"}:
+        raise ValueError("config must have exactly 'roles' and 'zones' keys")
+    roles = data["roles"]
+    if not isinstance(roles, dict) or not roles:
+        raise ValueError("roles must be a nonempty dict")
+    for role, keywords in roles.items():
+        if not isinstance(role, str) or not role:
+            raise ValueError("each role name must be a nonempty string")
+        if not isinstance(keywords, list) or not all(isinstance(k, str) for k in keywords):
+            raise ValueError(f"keywords for role {role!r} must be a list of strings")
+    zones = data["zones"]
+    if not isinstance(zones, list):
+        raise ValueError("zones must be a list")
+    for zone in zones:
+        if not isinstance(zone, dict) or set(zone) != {"role", "points"}:
+            raise ValueError("each zone must have exactly 'role' and 'points' keys")
+        if zone["role"] not in roles:
+            raise ValueError(f"zone role {zone['role']!r} is not a configured role")
+        points = zone["points"]
+        if (not isinstance(points, list) or len(points) != 4
+                or not all(isinstance(p, (int, float)) and 0 <= p <= 1 for p in points)):
+            raise ValueError("zone points must be 4 numbers between 0 and 1")
+    return {"roles": roles, "zones": zones}
+
+
+def _load_config(path):
+    try:
+        with open(path, encoding="utf-8") as source:
+            return _validate_config(json.load(source))
+    except (OSError, ValueError):
+        return json.loads(json.dumps(_DEFAULT_CONFIG))
+
+
+def _save_config(path, config):
+    validated = _validate_config(config)
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(validated, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return validated
 
 
 class Engine:

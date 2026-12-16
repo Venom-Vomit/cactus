@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin | Cactus</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/camera.css">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <header>
+    <div class="header-border">
+      <div class="header-inner">
+        <a class="header-logo" href="https://cactuscompute.com">
+          <img src="https://cactuscompute.com/assets/cactus_white.png" alt="Cactus" width="32" height="32">
+          <span>Cactus</span>
+        </a>
+        <nav class="header-nav">
+          <span class="nav-current">Admin</span>
+          <a class="nav-current" href="/">Camera</a>
+        </nav>
+        <div class="header-spacer"></div>
+        <span class="model-name" id="modelName"></span>
+      </div>
+    </div>
+  </header>
+  <main class="camera-main">
+    <section class="camera-video-section">
+      <div class="camera-video-wrap">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="canvas" hidden></canvas>
+        <div class="camera-overlay" id="zoneOverlay"></div>
+        <div class="camera-overlay" id="overlay"></div>
+      </div>
+      <div class="input-row">
+        <button class="btn-primary" id="startBtn">Start camera</button>
+        <button class="btn-ghost" id="stopBtn" disabled>Stop</button>
+      </div>
+      <p class="hint" id="hint">Start the camera to tag roles against live detections.</p>
+    </section>
+    <section class="side-pane admin-panel">
+      <label class="panel-label">Roles</label>
+      <div class="role-list" id="roleList"></div>
+      <button class="btn-ghost" id="addRoleBtn">+ Add role</button>
+      <button class="btn-primary" id="saveBtn">Save</button>
+      <p class="hint" id="saveHint"></p>
+    </section>
+  </main>
+  <script src="/detect.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

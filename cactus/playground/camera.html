@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mirage Camera | Cactus</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/camera.css">
+</head>
+<body>
+  <header>
+    <div class="header-border">
+      <div class="header-inner">
+        <a class="header-logo" href="https://cactuscompute.com">
+          <img src="https://cactuscompute.com/assets/cactus_white.png" alt="Cactus" width="32" height="32">
+          <span>Cactus</span>
+        </a>
+        <nav class="header-nav">
+          <span class="nav-current">Mirage Camera</span>
+        </nav>
+        <div class="header-spacer"></div>
+        <span class="model-name" id="modelName"></span>
+      </div>
+    </div>
+  </header>
+  <main class="camera-main">
+    <section class="side-pane" id="leftPane">
+      <label class="panel-label">Left</label>
+      <div class="side-list" id="leftList"></div>
+    </section>
+    <section class="camera-video-section">
+      <div class="camera-video-wrap">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="canvas" hidden></canvas>
+        <div class="camera-overlay" id="overlay"></div>
+      </div>
+      <div class="input-row">
+        <button class="btn-primary" id="startBtn">Start camera</button>
+        <button class="btn-ghost" id="stopBtn" disabled>Stop</button>
+      </div>
+      <p class="hint" id="hint">Grabs a frame, describes it, then grabs the next - as fast as the model runs.</p>
+    </section>
+    <section class="side-pane" id="rightPane">
+      <label class="panel-label">Right</label>
+      <div class="side-list" id="rightList"></div>
+    </section>
+  </main>
+  <script src="/camera.js"></script>
+</body>
+</html>

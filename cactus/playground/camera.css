@@ -1,0 +1,57 @@
+.camera-main { flex-direction: row; padding: 20px; gap: 20px; justify-content: center; }
+.camera-video-section { flex: 0 1 720px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.side-pane { width: 200px; flex-shrink: 0; }
+
+.side-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.side-item {
+  padding: 4px 10px;
+  font-size: 13px;
+  border-left: 3px solid #58a6ff;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.side-item.human { border-left-color: #3fb950; }
+.side-item.new { border-left-color: #f0883e; border-left-style: dashed; }
+
+.camera-video-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#video { width: 100%; height: 100%; object-fit: contain; }
+
+.camera-overlay { position: absolute; pointer-events: none; }
+
+.obj-box {
+  position: absolute;
+  border: 2px solid #58a6ff;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.obj-box.human { border-color: #3fb950; }
+.obj-box.new { border-style: dashed; border-color: #f0883e; animation: obj-box-pulse 0.8s ease-in-out 3; }
+
+.obj-tag {
+  position: absolute;
+  top: -20px;
+  left: -2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #0d1117;
+  background: #58a6ff;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.obj-box.human .obj-tag { background: #3fb950; }
+.obj-box.new .obj-tag { background: #f0883e; }
+
+@keyframes obj-box-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }

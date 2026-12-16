@@ -1,3 +1,9 @@
+import json
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
 import pytest
 
 from cactus.playground import camera_server as cs
@@ -43,3 +49,55 @@ def test_save_config_rejects_invalid_config_without_writing(tmp_path):
     with pytest.raises(ValueError):
         cs._save_config(path, {"roles": {}, "zones": []})
     assert not path.exists()
+
+
+@pytest.fixture
+def server(tmp_path):
+    engine = cs.Engine(config_path=tmp_path / "admin_config.json")
+    handler = type("Handler", (cs._Handler,), {"engine": engine})
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_port}"
+    finally:
+        httpd.shutdown()
+        thread.join()
+
+
+def _get(url):
+    with urllib.request.urlopen(url) as response:
+        return response.status, json.loads(response.read())
+
+
+def _post(url, body):
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST")
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def test_get_config_returns_default_when_no_file_saved(server):
+    assert _get(f"{server}/config") == (200, cs._DEFAULT_CONFIG)
+
+
+def test_post_config_persists_and_get_reflects_it(server):
+    config = {"roles": {"human": ["person"], "bed": ["bed"]}, "zones": []}
+    assert _post(f"{server}/config", config) == (200, config)
+    assert _get(f"{server}/config") == (200, config)
+
+
+def test_post_config_rejects_invalid_body_and_keeps_previous(server):
+    good = {"roles": {"human": ["person"]}, "zones": []}
+    _post(f"{server}/config", good)
+    status, body = _post(f"{server}/config", {"roles": {}, "zones": []})
+    assert status == 400 and "error" in body
+    assert _get(f"{server}/config") == (200, good)
+
+
+def test_engine_falls_back_to_default_when_config_file_is_corrupt(tmp_path):
+    path = tmp_path / "admin_config.json"
+    path.write_text("not json", encoding="utf-8")
+    assert cs.Engine(config_path=path).config == cs._DEFAULT_CONFIG

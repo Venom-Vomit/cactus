@@ -5,7 +5,10 @@ from pathlib import Path
 _DIR = Path(__file__).parent
 _CONFIG_PATH = _DIR / "admin_config.json"
 _STATIC = {"/": "camera.html", "/camera.html": "camera.html",
-           "/camera.js": "camera.js", "/camera.css": "camera.css", "/style.css": "style.css"}
+           "/camera.js": "camera.js", "/camera.css": "camera.css", "/style.css": "style.css",
+           "/detect.js": "detect.js",
+           "/admin": "admin.html", "/admin.html": "admin.html",
+           "/admin.js": "admin.js", "/admin.css": "admin.css"}
 _CTYPE = {".html": "text/html; charset=utf-8",
           ".js": "application/javascript; charset=utf-8",
           ".css": "text/css; charset=utf-8"}
@@ -63,10 +66,12 @@ def _save_config(path, config):
 
 
 class Engine:
-    def __init__(self, weights=None):
+    def __init__(self, weights=None, config_path=_CONFIG_PATH):
         self.weights = weights
         self.name = "mirage (base)"
         self.model = None
+        self.config_path = Path(config_path)
+        self.config = _load_config(self.config_path)
 
     def load(self):
         from .. import Mirage
@@ -77,6 +82,10 @@ class Engine:
 
     def describe(self, jpeg_bytes):
         return self.model.describe(jpeg_bytes, fields=["bbox"])
+
+    def save_config(self, config):
+        self.config = _save_config(self.config_path, config)
+        return self.config
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -97,10 +106,20 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, f.read_bytes(), _CTYPE[f.suffix])
         elif path == "/model":
             self._send(200, json.dumps({"name": self.engine.name}))
+        elif path == "/config":
+            self._send(200, json.dumps(self.engine.config))
         else:
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
+        if self.path == "/config":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(length))
+                self._send(200, json.dumps(self.engine.save_config(data)))
+            except Exception as exc:
+                self._send(400, json.dumps({"error": str(exc)}))
+            return
         if self.path != "/describe":
             self._send(404, b"not found", "text/plain")
             return

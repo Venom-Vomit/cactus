@@ -155,15 +155,23 @@ function renderRoles() {
     var removeBtn = el("button", "btn-ghost role-remove", "Remove");
     removeBtn.addEventListener("click", function () {
       delete config.roles[role];
+      config.zones = config.zones.filter(function (zone) { return zone.role !== role; });
       renderRoles();
       renderZoneRoleOptions();
+      renderZones();
+      renderZoneList();
     });
     nameInput.addEventListener("change", function () {
       var newName = nameInput.value.trim();
       if (!newName || newName === role) { nameInput.value = role; return; }
       config.roles[newName] = config.roles[role];
       delete config.roles[role];
+      config.zones.forEach(function (zone) {
+        if (zone.role === role) zone.role = newName;
+      });
       renderRoles();
+      renderZones();
+      renderZoneList();
     });
     keywordsInput.addEventListener("change", function () {
       config.roles[role] = keywordsInput.value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);

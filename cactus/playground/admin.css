@@ -16,3 +16,7 @@
 .role-name-input { width: 90px; flex-shrink: 0; }
 .role-keywords-input { flex: 1; min-width: 0; }
 .role-remove { height: 32px; padding: 0 10px; font-size: 12px; }
+
+.zone-list { display: flex; flex-direction: column; gap: 6px; }
+.zone-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.zone-row-label { font-size: 13px; text-transform: capitalize; }

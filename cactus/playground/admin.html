@@ -40,12 +40,20 @@
         <button class="btn-primary" id="startBtn">Start camera</button>
         <button class="btn-ghost" id="stopBtn" disabled>Stop</button>
       </div>
+      <div class="input-row">
+        <select class="role-name-input" id="zoneRoleSelect"></select>
+        <button class="btn-ghost" id="drawZoneBtn">Draw zone</button>
+      </div>
       <p class="hint" id="hint">Start the camera to tag roles against live detections.</p>
     </section>
     <section class="side-pane admin-panel">
       <label class="panel-label">Roles</label>
       <div class="role-list" id="roleList"></div>
       <button class="btn-ghost" id="addRoleBtn">+ Add role</button>
+      <label class="panel-label">Zones</label>
+      <div class="zone-list" id="zoneListUI"></div>
+      <label class="panel-label">Currently tagged</label>
+      <div class="side-list" id="taggedList"></div>
       <button class="btn-primary" id="saveBtn">Save</button>
       <p class="hint" id="saveHint"></p>
     </section>

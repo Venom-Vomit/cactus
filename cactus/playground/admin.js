@@ -4,13 +4,20 @@ var startBtn = document.getElementById("startBtn");
 var stopBtn = document.getElementById("stopBtn");
 var hint = document.getElementById("hint");
 var overlay = document.getElementById("overlay");
+var zoneOverlay = document.getElementById("zoneOverlay");
 var roleList = document.getElementById("roleList");
 var addRoleBtn = document.getElementById("addRoleBtn");
+var zoneRoleSelect = document.getElementById("zoneRoleSelect");
+var drawZoneBtn = document.getElementById("drawZoneBtn");
+var zoneListUI = document.getElementById("zoneListUI");
+var taggedList = document.getElementById("taggedList");
 var saveBtn = document.getElementById("saveBtn");
 var saveHint = document.getElementById("saveHint");
 var running = false;
 var frameWidth = 0;
 var frameHeight = 0;
+var drawingZone = false;
+var dragStart = null;
 var config = { roles: {}, zones: [] };
 
 fetch("/model").then(function (r) { return r.json(); })
@@ -18,8 +25,124 @@ fetch("/model").then(function (r) { return r.json(); })
   .catch(function () {});
 
 fetch("/config").then(function (r) { return r.json(); })
-  .then(function (data) { config = data; renderRoles(); })
+  .then(function (data) {
+    config = data;
+    renderRoles();
+    renderZoneRoleOptions();
+    renderZones();
+    renderZoneList();
+  })
   .catch(function () {});
+
+window.addEventListener("resize", renderZones);
+
+function renderZoneRoleOptions() {
+  zoneRoleSelect.innerHTML = "";
+  Object.keys(config.roles).forEach(function (role) {
+    var opt = document.createElement("option");
+    opt.value = role;
+    opt.textContent = role;
+    zoneRoleSelect.appendChild(opt);
+  });
+}
+
+function renderZones() {
+  var rect = videoRect(video);
+  zoneOverlay.style.left = rect.left + "px";
+  zoneOverlay.style.top = rect.top + "px";
+  zoneOverlay.style.width = rect.width + "px";
+  zoneOverlay.style.height = rect.height + "px";
+  zoneOverlay.innerHTML = "";
+  config.zones.forEach(function (zone) {
+    var div = el("div", "zone-box zone-" + zone.role);
+    div.style.left = (zone.points[0] * 100) + "%";
+    div.style.top = (zone.points[1] * 100) + "%";
+    div.style.width = ((zone.points[2] - zone.points[0]) * 100) + "%";
+    div.style.height = ((zone.points[3] - zone.points[1]) * 100) + "%";
+    div.appendChild(el("span", "zone-tag", zone.role));
+    zoneOverlay.appendChild(div);
+  });
+}
+
+function renderZoneList() {
+  zoneListUI.innerHTML = "";
+  config.zones.forEach(function (zone, index) {
+    var row = el("div", "zone-row");
+    row.appendChild(el("span", "zone-row-label", zone.role));
+    var removeBtn = el("button", "btn-ghost role-remove", "Remove");
+    removeBtn.addEventListener("click", function () {
+      config.zones.splice(index, 1);
+      renderZones();
+      renderZoneList();
+    });
+    row.appendChild(removeBtn);
+    zoneListUI.appendChild(row);
+  });
+}
+
+drawZoneBtn.addEventListener("click", function () {
+  drawingZone = !drawingZone;
+  drawZoneBtn.textContent = drawingZone ? "Click-drag on the video..." : "Draw zone";
+});
+
+video.parentElement.addEventListener("mousedown", function (e) {
+  if (!drawingZone) return;
+  var wrapRect = video.parentElement.getBoundingClientRect();
+  dragStart = { x: e.clientX - wrapRect.left, y: e.clientY - wrapRect.top };
+});
+
+video.parentElement.addEventListener("mouseup", function (e) {
+  if (!drawingZone || !dragStart) return;
+  var rect = videoRect(video);
+  var wrapRect = video.parentElement.getBoundingClientRect();
+  var endX = e.clientX - wrapRect.left, endY = e.clientY - wrapRect.top;
+  var x1 = (Math.min(dragStart.x, endX) - rect.left) / rect.width;
+  var y1 = (Math.min(dragStart.y, endY) - rect.top) / rect.height;
+  var x2 = (Math.max(dragStart.x, endX) - rect.left) / rect.width;
+  var y2 = (Math.max(dragStart.y, endY) - rect.top) / rect.height;
+  dragStart = null;
+  drawingZone = false;
+  drawZoneBtn.textContent = "Draw zone";
+  if (x2 - x1 < 0.02 || y2 - y1 < 0.02) return;
+  var clamp = function (v) { return Math.min(1, Math.max(0, v)); };
+  config.zones.push({
+    role: zoneRoleSelect.value,
+    points: [clamp(x1), clamp(y1), clamp(x2), clamp(y2)],
+  });
+  renderZones();
+  renderZoneList();
+});
+
+function updateTaggedList(objects) {
+  taggedList.innerHTML = "";
+  var presentRoles = {};
+  objects.forEach(function (o) {
+    var role = roleFor(o.name, config);
+    if (role) presentRoles[role] = true;
+  });
+  Object.keys(presentRoles).forEach(function (role) {
+    taggedList.appendChild(el("div", "side-item", capitalize(role) + " - detected"));
+  });
+  config.zones.forEach(function (zone) {
+    taggedList.appendChild(el("div", "side-item", capitalize(zone.role) + " zone - configured"));
+  });
+  objects.forEach(function (o) {
+    if (!o.bbox || o.bbox.length !== 4) return;
+    var role = roleFor(o.name, config);
+    if (!role) return;
+    var box = toFraction(o.bbox, frameWidth, frameHeight);
+    var cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+    config.zones.forEach(function (zone) {
+      if (zone.role === role) return;
+      var p = zone.points;
+      if (cx >= p[0] && cx <= p[2] && cy >= p[1] && cy <= p[3]) {
+        taggedList.appendChild(el("div", "side-item new", capitalize(role) + " inside " + zone.role + " zone"));
+      }
+    });
+  });
+}
+
+function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
 function renderRoles() {
   roleList.innerHTML = "";
@@ -33,6 +156,7 @@ function renderRoles() {
     removeBtn.addEventListener("click", function () {
       delete config.roles[role];
       renderRoles();
+      renderZoneRoleOptions();
     });
     nameInput.addEventListener("change", function () {
       var newName = nameInput.value.trim();
@@ -55,6 +179,7 @@ addRoleBtn.addEventListener("click", function () {
   var name = "role" + (Object.keys(config.roles).length + 1);
   config.roles[name] = [];
   renderRoles();
+  renderZoneRoleOptions();
 });
 
 saveBtn.addEventListener("click", async function () {
@@ -108,6 +233,7 @@ function updateOverlay(objects) {
     div.appendChild(el("span", "obj-tag", label));
     overlay.appendChild(div);
   });
+  updateTaggedList(objects);
 }
 
 async function loop() {
@@ -132,6 +258,7 @@ startBtn.addEventListener("click", async function () {
     startBtn.disabled = true;
     stopBtn.disabled = false;
     hint.textContent = "Tagging live detections...";
+    renderZones();
     loop();
   } catch (err) {
     hint.textContent = "Could not open the camera: " + err.message;

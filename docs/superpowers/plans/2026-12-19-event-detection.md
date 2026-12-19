@@ -55,6 +55,10 @@ function testMovementFiresOnceAndRearms() {
   var config = { roles: { human: ["person"] }, zones: [] };
   var state = { humans: [] };
 
+  // Each jump is 0.1: comfortably above MOVEMENT_THRESHOLD (0.03) so it
+  // registers as movement, and comfortably below TRACK_MATCH_THRESHOLD
+  // (0.2) so it's still recognized as the same tracked person rather
+  // than starting a brand-new (never-fires-on-its-first-frame) track.
   var r1 = trackEvents([human([0.1, 0.1, 0.2, 0.4])], config, state);
   assert.deepStrictEqual(r1.events, [], "no movement on first sighting");
   state = r1.state;
@@ -63,19 +67,19 @@ function testMovementFiresOnceAndRearms() {
   assert.deepStrictEqual(r2.events, [], "no movement while staying still");
   state = r2.state;
 
-  var r3 = trackEvents([human([0.4, 0.1, 0.5, 0.4])], config, state);
+  var r3 = trackEvents([human([0.2, 0.1, 0.3, 0.4])], config, state);
   assert.deepStrictEqual(r3.events, [{ type: "movement", message: "Movement detected" }], "fires on the transition to moving");
   state = r3.state;
 
-  var r4 = trackEvents([human([0.7, 0.1, 0.8, 0.4])], config, state);
+  var r4 = trackEvents([human([0.3, 0.1, 0.4, 0.4])], config, state);
   assert.deepStrictEqual(r4.events, [], "must not re-fire while continuously moving");
   state = r4.state;
 
-  var r5 = trackEvents([human([0.7, 0.1, 0.8, 0.4])], config, state);
+  var r5 = trackEvents([human([0.3, 0.1, 0.4, 0.4])], config, state);
   assert.deepStrictEqual(r5.events, [], "stopping clears the moving flag without an event");
   state = r5.state;
 
-  var r6 = trackEvents([human([0.9, 0.1, 1.0, 0.4])], config, state);
+  var r6 = trackEvents([human([0.4, 0.1, 0.5, 0.4])], config, state);
   assert.deepStrictEqual(r6.events, [{ type: "movement", message: "Movement detected" }], "re-arms after stillness");
 
   console.log("testMovementFiresOnceAndRearms passed");
@@ -119,8 +123,12 @@ function testGettingUpFromBed() {
   var config = { roles: { human: ["person"], bed: ["bed"] }, zones: [{ role: "bed", points: [0.1, 0.1, 0.6, 0.6] }] };
   var state = { humans: [] };
 
-  var inBed = [0.2, 0.2, 0.3, 0.3];
-  var outOfBed = [0.7, 0.7, 0.8, 0.8];
+  // inBed and outOfBed centroids are only 0.1 apart (well under
+  // TRACK_MATCH_THRESHOLD) so crossing the zone edge is still the same
+  // tracked person, not a new track that could never carry a prior
+  // wasInBed=true to fire the "leaving" edge on.
+  var inBed = [0.5, 0.25, 0.6, 0.35];    // centroid (0.55, 0.3) - inside, near the zone's right edge
+  var outOfBed = [0.6, 0.25, 0.7, 0.35]; // centroid (0.65, 0.3) - just across the edge, outside
 
   var r1 = trackEvents([human(inBed)], config, state);
   assert.deepStrictEqual(r1.events, [], "no event while first seen in bed");
@@ -149,8 +157,8 @@ function testGettingUpFromBed() {
 }
 
 function testGettingUpFromBedRequiresBothRolesAndAZone() {
-  var inBed = [0.2, 0.2, 0.3, 0.3];
-  var outOfBed = [0.7, 0.7, 0.8, 0.8];
+  var inBed = [0.5, 0.25, 0.6, 0.35];
+  var outOfBed = [0.6, 0.25, 0.7, 0.35];
 
   var noZone = { roles: { human: ["person"], bed: ["bed"] }, zones: [] };
   var s1 = trackEvents([human(inBed)], noZone, { humans: [] }).state;

@@ -89,9 +89,14 @@ function testFallingHysteresis() {
   var config = { roles: { human: ["person"] }, zones: [] };
   var state = { humans: [] };
 
-  var upright = [0.1, 0.1, 0.2, 0.4];   // w=0.1 h=0.3 ratio=3.0
-  var fallen = [0.1, 0.1, 0.4, 0.3];    // w=0.3 h=0.2 ratio=0.667
-  var deadZone = [0.1, 0.1, 0.3, 0.33]; // w=0.2 h=0.23 ratio=1.15
+  // All three boxes share the exact same centroid (0.5, 0.5) - only
+  // width/height (and so aspect ratio) changes between them. This keeps
+  // the movement delta at exactly 0 across every transition, so a shape
+  // change can never also spuriously fire "movement" alongside
+  // "falling" regardless of MOVEMENT_THRESHOLD's exact value.
+  var upright = [0.45, 0.3, 0.55, 0.7];     // w=0.1 h=0.4 ratio=4.0
+  var fallen = [0.3, 0.45, 0.7, 0.55];      // w=0.4 h=0.1 ratio=0.25
+  var deadZone = [0.4, 0.385, 0.6, 0.615];  // w=0.2 h=0.23 ratio=1.15
 
   var r1 = trackEvents([human(upright)], config, state);
   assert.deepStrictEqual(r1.events, []);
@@ -123,12 +128,14 @@ function testGettingUpFromBed() {
   var config = { roles: { human: ["person"], bed: ["bed"] }, zones: [{ role: "bed", points: [0.1, 0.1, 0.6, 0.6] }] };
   var state = { humans: [] };
 
-  // inBed and outOfBed centroids are only 0.1 apart (well under
-  // TRACK_MATCH_THRESHOLD) so crossing the zone edge is still the same
-  // tracked person, not a new track that could never carry a prior
-  // wasInBed=true to fire the "leaving" edge on.
-  var inBed = [0.5, 0.25, 0.6, 0.35];    // centroid (0.55, 0.3) - inside, near the zone's right edge
-  var outOfBed = [0.6, 0.25, 0.7, 0.35]; // centroid (0.65, 0.3) - just across the edge, outside
+  // inBed and outOfBed centroids are only 0.01 apart - comfortably
+  // under TRACK_MATCH_THRESHOLD (so crossing the zone edge is still the
+  // same tracked person) AND under MOVEMENT_THRESHOLD (so crossing the
+  // edge can never also spuriously fire a plain "movement" event
+  // alongside "getting up from bed"). Point-in-rect is exact, so a thin
+  // margin still crosses the boundary unambiguously.
+  var inBed = [0.585, 0.29, 0.605, 0.31];    // centroid (0.595, 0.3) - inside, just left of the zone's right edge (x=0.6)
+  var outOfBed = [0.595, 0.29, 0.615, 0.31]; // centroid (0.605, 0.3) - just across the edge, outside
 
   var r1 = trackEvents([human(inBed)], config, state);
   assert.deepStrictEqual(r1.events, [], "no event while first seen in bed");
@@ -157,8 +164,8 @@ function testGettingUpFromBed() {
 }
 
 function testGettingUpFromBedRequiresBothRolesAndAZone() {
-  var inBed = [0.5, 0.25, 0.6, 0.35];
-  var outOfBed = [0.6, 0.25, 0.7, 0.35];
+  var inBed = [0.585, 0.29, 0.605, 0.31];
+  var outOfBed = [0.595, 0.29, 0.615, 0.31];
 
   var noZone = { roles: { human: ["person"], bed: ["bed"] }, zones: [] };
   var s1 = trackEvents([human(inBed)], noZone, { humans: [] }).state;

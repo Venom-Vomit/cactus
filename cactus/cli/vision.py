@@ -1,6 +1,9 @@
 def run(args):
     import json
     from .. import Mirage
+    if args.verb == "camera":
+        from ..playground import camera_server
+        return camera_server.main(args)
     options = json.loads(args.options)
     if not isinstance(options, dict):
         raise SystemExit("--options must be a JSON object")

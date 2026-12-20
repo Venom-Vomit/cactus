@@ -58,7 +58,7 @@ include = ["cactus*"]
 
 [tool.setuptools.package-data]
 "cactus.model" = ["*.model", "*.vocab"]
-"cactus.playground" = ["index.html", "app.js", "style.css"]
+"cactus.playground" = ["index.html", "app.js", "style.css", "camera.html", "camera.js", "camera.css"]
 "cactus.mlx" = ["kernels/*.metal", "NOTICE"]
 
 [build-system]

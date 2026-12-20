@@ -13,7 +13,7 @@ HELP = """usage: cactus <command> [options]
   fetch          fetch the engine library for this platform
   playground     serve the browser playground
   whistle        speech to text: playground | compare | finetune | build
-  mirage         vision: describe | extract | finetune | build
+  mirage         vision: describe | extract | camera | finetune | build
 
 cactus <command> --help for the options of one command.
 Check the readme for the rest."""
@@ -204,6 +204,10 @@ def parser():
         v.add_argument("--options", default="{}", help="JSON options for cactus_describe")
         if verb == "extract":
             v.add_argument("--form", required=True, help="JSON file containing the ordered form fields")
+    v = verbs.add_parser("camera")
+    v.add_argument("--weights", help="Mirage .cact; defaults to the pinned model")
+    v.add_argument("--port", type=int, default=7861)
+    v.add_argument("--host", type=str, default="127.0.0.1")
     v = verbs.add_parser("finetune")
     v.add_argument("train", type=str,
                    help='Training JSONL of {"image": path, "answer": what describe should return, "language": code}, '

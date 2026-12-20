@@ -7,11 +7,15 @@ var overlay = document.getElementById("overlay");
 var zoneOverlay = document.getElementById("zoneOverlay");
 var leftList = document.getElementById("leftList");
 var rightList = document.getElementById("rightList");
+var alertList = document.getElementById("alertList");
 var running = false;
 var frameWidth = 0;
 var frameHeight = 0;
 var prevIds = new Set();
 var config = { roles: {}, zones: [] };
+var eventState = { humans: [] };
+var activePulses = {};
+var MAX_ALERTS = 10;
 
 fetch("/model").then(function (r) { return r.json(); })
   .then(function (data) { document.getElementById("modelName").textContent = data.name; })
@@ -41,6 +45,14 @@ function renderZones() {
   });
 }
 
+function renderAlert(evt) {
+  var row = el("div", "side-item alert-" + evt.type, new Date().toLocaleTimeString() + " - " + evt.message);
+  alertList.insertBefore(row, alertList.firstChild);
+  while (alertList.children.length > MAX_ALERTS) {
+    alertList.removeChild(alertList.lastChild);
+  }
+}
+
 // Best-effort name: use what the model gave it; otherwise fall back to a
 // per-frame ordinal so every box still gets a stable-looking label.
 function labelFor(o, role, ordinal) {
@@ -58,9 +70,15 @@ function updateOverlay(objects) {
   leftList.innerHTML = "";
   rightList.innerHTML = "";
 
+  var tracked = trackEvents(objects, config, eventState);
+  eventState = tracked.state;
+  var now = performance.now();
+  tracked.events.forEach(renderAlert);
+  applyPulseUpdates(activePulses, tracked.byIndex, now);
+
   var currentIds = new Set();
   var humanCount = 0, objectCount = 0;
-  objects.forEach(function (o) {
+  objects.forEach(function (o, i) {
     if (!o.bbox || o.bbox.length !== 4) return;
     var role = roleFor(o.name, config);
     var human = role === "human";
@@ -72,7 +90,9 @@ function updateOverlay(objects) {
     var box = toFraction(o.bbox, frameWidth, frameHeight);
     var centerX = (box[0] + box[2]) / 2;
 
-    var className = (human ? "human" : "object") + (isNew ? " new" : "");
+    var trackedEntry = tracked.byIndex[i];
+    var pulseClass = trackedEntry ? pulseClassFor(activePulses, trackedEntry.trackId, now) : "";
+    var className = (human ? "human" : "object") + (isNew ? " new" : "") + pulseClass;
 
     var div = el("div", "obj-box " + className);
     div.style.left = (box[0] * 100) + "%";
@@ -152,4 +172,6 @@ stopBtn.addEventListener("click", function () {
   leftList.innerHTML = "";
   rightList.innerHTML = "";
   prevIds = new Set();
+  eventState = { humans: [] };
+  activePulses = {};
 });

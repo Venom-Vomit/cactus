@@ -73,3 +73,14 @@
   border-radius: 4px;
   white-space: nowrap;
 }
+
+.side-item.alert-movement { border-left-color: #58a6ff; }
+.side-item.alert-falling { border-left-color: #f0883e; }
+.side-item.alert-danger { border-left-color: #f85149; }
+
+.obj-box.alert-movement { border-color: #58a6ff; animation: obj-box-pulse 0.8s ease-in-out infinite; }
+.obj-box.alert-falling { border-color: #f0883e; animation: obj-box-pulse 0.8s ease-in-out infinite; }
+.obj-box.alert-danger { border-color: #f85149; animation: obj-box-pulse 0.8s ease-in-out infinite; }
+.obj-box.alert-movement .obj-tag { background: #58a6ff; }
+.obj-box.alert-falling .obj-tag { background: #f0883e; }
+.obj-box.alert-danger .obj-tag { background: #f85149; }

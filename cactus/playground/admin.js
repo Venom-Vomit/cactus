@@ -11,6 +11,7 @@ var zoneRoleSelect = document.getElementById("zoneRoleSelect");
 var drawZoneBtn = document.getElementById("drawZoneBtn");
 var zoneListUI = document.getElementById("zoneListUI");
 var taggedList = document.getElementById("taggedList");
+var alertList = document.getElementById("alertList");
 var saveBtn = document.getElementById("saveBtn");
 var saveHint = document.getElementById("saveHint");
 var running = false;
@@ -19,6 +20,9 @@ var frameHeight = 0;
 var drawingZone = false;
 var dragStart = null;
 var config = { roles: {}, zones: [] };
+var eventState = { humans: [] };
+var activePulses = {};
+var MAX_ALERTS = 10;
 
 fetch("/model").then(function (r) { return r.json(); })
   .then(function (data) { document.getElementById("modelName").textContent = data.name; })
@@ -144,6 +148,14 @@ function updateTaggedList(objects) {
 
 function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
+function renderAlert(evt) {
+  var row = el("div", "side-item alert-" + evt.type, new Date().toLocaleTimeString() + " - " + evt.message);
+  alertList.insertBefore(row, alertList.firstChild);
+  while (alertList.children.length > MAX_ALERTS) {
+    alertList.removeChild(alertList.lastChild);
+  }
+}
+
 function renderRoles() {
   roleList.innerHTML = "";
   Object.keys(config.roles).forEach(function (role) {
@@ -225,15 +237,24 @@ function updateOverlay(objects) {
   overlay.style.height = rect.height + "px";
   overlay.innerHTML = "";
 
+  var tracked = trackEvents(objects, config, eventState);
+  eventState = tracked.state;
+  var now = performance.now();
+  tracked.events.forEach(renderAlert);
+  applyPulseUpdates(activePulses, tracked.byIndex, now);
+
   var humanCount = 0, objectCount = 0;
-  objects.forEach(function (o) {
+  objects.forEach(function (o, i) {
     if (!o.bbox || o.bbox.length !== 4) return;
     var role = roleFor(o.name, config);
     var human = role === "human";
     var label = o.name || ((human ? "Human " : "Object ") + (human ? ++humanCount : ++objectCount));
     var box = toFraction(o.bbox, frameWidth, frameHeight);
 
-    var div = el("div", "obj-box " + (human ? "human" : "object"));
+    var trackedEntry = tracked.byIndex[i];
+    var pulseClass = trackedEntry ? pulseClassFor(activePulses, trackedEntry.trackId, now) : "";
+
+    var div = el("div", "obj-box " + (human ? "human" : "object") + pulseClass);
     div.style.left = (box[0] * 100) + "%";
     div.style.top = (box[1] * 100) + "%";
     div.style.width = ((box[2] - box[0]) * 100) + "%";
@@ -282,4 +303,6 @@ stopBtn.addEventListener("click", function () {
   stopBtn.disabled = true;
   hint.textContent = "Start the camera to tag roles against live detections.";
   overlay.innerHTML = "";
+  eventState = { humans: [] };
+  activePulses = {};
 });

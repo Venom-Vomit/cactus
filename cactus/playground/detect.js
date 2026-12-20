@@ -42,3 +42,161 @@ function roleFor(name, config) {
   }
   return null;
 }
+
+// --- Event detection (sub-project B) ---
+// Calibration knobs, tuned by eye rather than measured against real
+// footage. Distances are fractions of the frame diagonal (max value
+// sqrt(2) in normalized 0..1 space), so every threshold shares one unit.
+var TRACK_MATCH_THRESHOLD = 0.2;
+var MOVEMENT_THRESHOLD = 0.03;
+var FALL_RATIO_THRESHOLD = 1.0;
+var UPRIGHT_RATIO_THRESHOLD = 1.3;
+var KNIFE_PROXIMITY_THRESHOLD = 0.15;
+var PULSE_DURATION_MS = 3000;
+
+var _nextTrackId = 1;
+
+function _centroid(box) {
+  return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+}
+
+function _aspectRatio(box) {
+  var w = box[2] - box[0], h = box[3] - box[1];
+  return w > 0 ? h / w : 0;
+}
+
+function _dist(a, b) {
+  var dx = a[0] - b[0], dy = a[1] - b[1];
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function _insideAnyZone(centroid, zones, role) {
+  for (var i = 0; i < zones.length; i++) {
+    var z = zones[i];
+    if (z.role !== role) continue;
+    var p = z.points;
+    if (centroid[0] >= p[0] && centroid[0] <= p[2] && centroid[1] >= p[1] && centroid[1] <= p[3]) return true;
+  }
+  return false;
+}
+
+// objects: this frame's detected objects (same shape passed to
+// updateOverlay elsewhere - each has .name and .bbox).
+// config: {roles, zones} as already used elsewhere.
+// state: the previous call's returned `state`, or {humans: []} to start.
+// Returns {state, events, byIndex}:
+//   events  - [{type, message}] fired this call, zero or more.
+//   byIndex - one entry per `objects` item: null, or {trackId, firedTypes}.
+function trackEvents(objects, config, state) {
+  var roles = (config && config.roles) || {};
+  var zones = (config && config.zones) || [];
+  var hasRole = function (r) { return Object.prototype.hasOwnProperty.call(roles, r); };
+  var trackHuman = hasRole("human");
+  var trackBed = trackHuman && hasRole("bed") && zones.some(function (z) { return z.role === "bed"; });
+  var trackKnife = trackHuman && hasRole("knife");
+
+  var byIndex = objects.map(function () { return null; });
+  var humanEntries = [];
+  var knifeBoxes = [];
+  objects.forEach(function (o, i) {
+    if (!o.bbox || o.bbox.length !== 4) return;
+    var role = roleFor(o.name, config);
+    if (role === "human") humanEntries.push({ index: i, box: o.bbox });
+    else if (role === "knife") knifeBoxes.push(o.bbox);
+  });
+
+  var prevHumans = (state && state.humans) || [];
+  var unclaimed = prevHumans.slice();
+  var events = [];
+  var updatedHumans = [];
+
+  humanEntries.forEach(function (entry) {
+    var box = entry.box;
+    var centroid = _centroid(box);
+    var bestIndex = -1, bestDist = Infinity;
+    unclaimed.forEach(function (prev, i) {
+      var d = _dist(centroid, prev.centroid);
+      if (d < bestDist) { bestDist = d; bestIndex = i; }
+    });
+    var prev = (bestIndex !== -1 && bestDist <= TRACK_MATCH_THRESHOLD) ? unclaimed.splice(bestIndex, 1)[0] : null;
+    var trackId = prev ? prev.trackId : _nextTrackId++;
+
+    var wasMoving = prev ? prev.wasMoving : false;
+    var movingNow = (trackHuman && prev) ? (_dist(centroid, prev.centroid) > MOVEMENT_THRESHOLD) : false;
+
+    var wasFallen = prev ? prev.wasFallen : false;
+    var ratio = _aspectRatio(box);
+    var fallenNow = wasFallen;
+    if (trackHuman) {
+      if (ratio < FALL_RATIO_THRESHOLD) fallenNow = true;
+      else if (ratio > UPRIGHT_RATIO_THRESHOLD) fallenNow = false;
+    } else {
+      fallenNow = false;
+    }
+
+    var wasInBed = prev ? prev.wasInBed : false;
+    var inBedNow = trackBed ? _insideAnyZone(centroid, zones, "bed") : false;
+
+    var wasNearKnife = prev ? prev.wasNearKnife : false;
+    var nearKnifeNow = trackKnife ? knifeBoxes.some(function (kb) {
+      return _dist(centroid, _centroid(kb)) <= KNIFE_PROXIMITY_THRESHOLD;
+    }) : false;
+
+    var fired = [];
+    if (trackHuman && movingNow && !wasMoving) fired.push({ type: "movement", message: "Movement detected" });
+    if (trackHuman && fallenNow && !wasFallen) fired.push({ type: "falling", message: "Falling down detected" });
+    if (trackBed && wasInBed && !inBedNow) fired.push({ type: "movement", message: "Getting up from bed detected" });
+    if (trackKnife && nearKnifeNow && !wasNearKnife) fired.push({ type: "danger", message: "Holding a knife detected" });
+    fired.forEach(function (e) { events.push(e); });
+
+    byIndex[entry.index] = { trackId: trackId, firedTypes: fired.map(function (e) { return e.type; }) };
+
+    updatedHumans.push({
+      trackId: trackId,
+      centroid: centroid,
+      wasMoving: trackHuman ? movingNow : false,
+      wasFallen: trackHuman ? fallenNow : false,
+      wasInBed: trackBed ? inBedNow : false,
+      wasNearKnife: trackKnife ? nearKnifeNow : false,
+    });
+  });
+
+  return { state: { humans: updatedHumans }, events: events, byIndex: byIndex };
+}
+
+function pulseSeverity(type) { return { danger: 3, falling: 2, movement: 1 }[type] || 0; }
+
+// Mutates activePulses ({trackId: {type, expiresAt}}) in place.
+function applyPulseUpdates(activePulses, byIndex, now) {
+  byIndex.forEach(function (entry) {
+    if (!entry || !entry.firedTypes.length) return;
+    var best = entry.firedTypes.reduce(function (a, b) {
+      return pulseSeverity(b) > pulseSeverity(a) ? b : a;
+    });
+    activePulses[entry.trackId] = { type: best, expiresAt: now + PULSE_DURATION_MS };
+  });
+}
+
+// Returns "" or " alert-<type>" for the CSS class to apply to this
+// track's box right now, pruning the entry once its window has passed.
+function pulseClassFor(activePulses, trackId, now) {
+  var p = activePulses[trackId];
+  if (!p) return "";
+  if (p.expiresAt <= now) { delete activePulses[trackId]; return ""; }
+  return " alert-" + p.type;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    trackEvents: trackEvents,
+    pulseSeverity: pulseSeverity,
+    applyPulseUpdates: applyPulseUpdates,
+    pulseClassFor: pulseClassFor,
+    TRACK_MATCH_THRESHOLD: TRACK_MATCH_THRESHOLD,
+    MOVEMENT_THRESHOLD: MOVEMENT_THRESHOLD,
+    FALL_RATIO_THRESHOLD: FALL_RATIO_THRESHOLD,
+    UPRIGHT_RATIO_THRESHOLD: UPRIGHT_RATIO_THRESHOLD,
+    KNIFE_PROXIMITY_THRESHOLD: KNIFE_PROXIMITY_THRESHOLD,
+    PULSE_DURATION_MS: PULSE_DURATION_MS,
+  };
+}

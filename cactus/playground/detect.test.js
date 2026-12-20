@@ -1,0 +1,205 @@
+// Plain Node script (no test framework) verifying detect.js's pure
+// event-tracking logic. Run: node cactus/playground/detect.test.js
+var assert = require("assert");
+var detect = require("./detect.js");
+var trackEvents = detect.trackEvents;
+
+function human(box) { return { name: "person", bbox: box }; }
+function knife(box) { return { name: "knife", bbox: box }; }
+
+function testMovementFiresOnceAndRearms() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var state = { humans: [] };
+
+  var r1 = trackEvents([human([0.1, 0.1, 0.2, 0.4])], config, state);
+  assert.deepStrictEqual(r1.events, [], "no movement on first sighting");
+  state = r1.state;
+
+  var r2 = trackEvents([human([0.1, 0.1, 0.2, 0.4])], config, state);
+  assert.deepStrictEqual(r2.events, [], "no movement while staying still");
+  state = r2.state;
+
+  var r3 = trackEvents([human([0.2, 0.1, 0.3, 0.4])], config, state);
+  assert.deepStrictEqual(r3.events, [{ type: "movement", message: "Movement detected" }], "fires on the transition to moving");
+  state = r3.state;
+
+  var r4 = trackEvents([human([0.3, 0.1, 0.4, 0.4])], config, state);
+  assert.deepStrictEqual(r4.events, [], "must not re-fire while continuously moving");
+  state = r4.state;
+
+  var r5 = trackEvents([human([0.3, 0.1, 0.4, 0.4])], config, state);
+  assert.deepStrictEqual(r5.events, [], "stopping clears the moving flag without an event");
+  state = r5.state;
+
+  var r6 = trackEvents([human([0.4, 0.1, 0.5, 0.4])], config, state);
+  assert.deepStrictEqual(r6.events, [{ type: "movement", message: "Movement detected" }], "re-arms after stillness");
+
+  console.log("testMovementFiresOnceAndRearms passed");
+}
+
+function testFallingHysteresis() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var state = { humans: [] };
+
+  var upright = [0.45, 0.3, 0.55, 0.7];     // w=0.1 h=0.4 ratio=4.0, centroid (0.5,0.5)
+  var fallen = [0.3, 0.45, 0.7, 0.55];      // w=0.4 h=0.1 ratio=0.25, centroid (0.5,0.5)
+  var deadZone = [0.4, 0.385, 0.6, 0.615];  // w=0.2 h=0.23 ratio=1.15, centroid (0.5,0.5)
+
+  var r1 = trackEvents([human(upright)], config, state);
+  assert.deepStrictEqual(r1.events, []);
+  state = r1.state;
+
+  var r2 = trackEvents([human(fallen)], config, state);
+  assert.deepStrictEqual(r2.events, [{ type: "falling", message: "Falling down detected" }], "fires crossing below the fall threshold");
+  state = r2.state;
+
+  var r3 = trackEvents([human(fallen)], config, state);
+  assert.deepStrictEqual(r3.events, [], "stays quiet while still down");
+  state = r3.state;
+
+  var r4 = trackEvents([human(deadZone)], config, state);
+  assert.deepStrictEqual(r4.events, [], "hysteresis band holds the prior (fallen) state, no flicker");
+  state = r4.state;
+
+  var r5 = trackEvents([human(upright)], config, state);
+  assert.deepStrictEqual(r5.events, [], "recovering to upright re-arms silently, no alert on clearing");
+  state = r5.state;
+
+  var r6 = trackEvents([human(fallen)], config, state);
+  assert.deepStrictEqual(r6.events, [{ type: "falling", message: "Falling down detected" }], "fires again once re-armed");
+
+  console.log("testFallingHysteresis passed");
+}
+
+function testGettingUpFromBed() {
+  var config = { roles: { human: ["person"], bed: ["bed"] }, zones: [{ role: "bed", points: [0.1, 0.1, 0.6, 0.6] }] };
+  var state = { humans: [] };
+
+  var inBed = [0.585, 0.29, 0.605, 0.31];    // centroid (0.595, 0.3) - inside, just left of edge x=0.6
+  var outOfBed = [0.595, 0.29, 0.615, 0.31]; // centroid (0.605, 0.3) - just across the edge, outside
+
+  var r1 = trackEvents([human(inBed)], config, state);
+  assert.deepStrictEqual(r1.events, [], "no event while first seen in bed");
+  state = r1.state;
+
+  var r2 = trackEvents([human(inBed)], config, state);
+  assert.deepStrictEqual(r2.events, [], "staying in bed is not an event");
+  state = r2.state;
+
+  var r3 = trackEvents([human(outOfBed)], config, state);
+  assert.deepStrictEqual(r3.events, [{ type: "movement", message: "Getting up from bed detected" }], "fires on leaving the zone");
+  state = r3.state;
+
+  var r4 = trackEvents([human(outOfBed)], config, state);
+  assert.deepStrictEqual(r4.events, [], "staying out of bed is quiet");
+  state = r4.state;
+
+  var r5 = trackEvents([human(inBed)], config, state);
+  assert.deepStrictEqual(r5.events, [], "re-entering the zone does not fire (only leaving does)");
+  state = r5.state;
+
+  var r6 = trackEvents([human(outOfBed)], config, state);
+  assert.deepStrictEqual(r6.events, [{ type: "movement", message: "Getting up from bed detected" }], "fires again after re-entering and leaving again");
+
+  console.log("testGettingUpFromBed passed");
+}
+
+function testGettingUpFromBedRequiresBothRolesAndAZone() {
+  var inBed = [0.585, 0.29, 0.605, 0.31];
+  var outOfBed = [0.595, 0.29, 0.615, 0.31];
+
+  var noZone = { roles: { human: ["person"], bed: ["bed"] }, zones: [] };
+  var s1 = trackEvents([human(inBed)], noZone, { humans: [] }).state;
+  var r1 = trackEvents([human(outOfBed)], noZone, s1);
+  assert.deepStrictEqual(r1.events, [], "no bed zone configured means the event never fires");
+
+  var noBedRole = { roles: { human: ["person"] }, zones: [{ role: "bed", points: [0.1, 0.1, 0.6, 0.6] }] };
+  var s2 = trackEvents([human(inBed)], noBedRole, { humans: [] }).state;
+  var r2 = trackEvents([human(outOfBed)], noBedRole, s2);
+  assert.deepStrictEqual(r2.events, [], "no bed role tagged means the event never fires even with a zone present");
+
+  console.log("testGettingUpFromBedRequiresBothRolesAndAZone passed");
+}
+
+function testKnifeProximity() {
+  var config = { roles: { human: ["person"], knife: ["knife"] }, zones: [] };
+  var state = { humans: [] };
+  var personBox = [0.45, 0.45, 0.55, 0.55];
+  var farKnife = [0.85, 0.85, 0.95, 0.95];
+  var closeKnife = [0.5, 0.5, 0.6, 0.6];
+
+  var r1 = trackEvents([human(personBox), knife(farKnife)], config, state);
+  assert.deepStrictEqual(r1.events, [], "no event while the knife is far away");
+  state = r1.state;
+
+  var r2 = trackEvents([human(personBox), knife(closeKnife)], config, state);
+  assert.deepStrictEqual(r2.events, [{ type: "danger", message: "Holding a knife detected" }], "fires once the knife comes within range");
+  state = r2.state;
+
+  var r3 = trackEvents([human(personBox), knife(closeKnife)], config, state);
+  assert.deepStrictEqual(r3.events, [], "stays quiet while still close");
+  state = r3.state;
+
+  var r4 = trackEvents([human(personBox), knife(farKnife)], config, state);
+  assert.deepStrictEqual(r4.events, [], "moving away re-arms silently");
+  state = r4.state;
+
+  var r5 = trackEvents([human(personBox), knife(closeKnife)], config, state);
+  assert.deepStrictEqual(r5.events, [{ type: "danger", message: "Holding a knife detected" }], "fires again once back in range");
+
+  console.log("testKnifeProximity passed");
+}
+
+function testRoleRemovalResetsFlagsInsteadOfMisfiring() {
+  var withKnife = { roles: { human: ["person"], knife: ["knife"] }, zones: [] };
+  var withoutKnifeRole = { roles: { human: ["person"] }, zones: [] };
+  var personBox = [0.45, 0.45, 0.55, 0.55];
+  var closeKnife = [0.5, 0.5, 0.6, 0.6];
+
+  var r1 = trackEvents([human(personBox), knife(closeKnife)], withKnife, { humans: [] });
+  assert.deepStrictEqual(r1.events, [{ type: "danger", message: "Holding a knife detected" }]);
+
+  var r2 = trackEvents([human(personBox), knife(closeKnife)], withoutKnifeRole, r1.state);
+  assert.deepStrictEqual(r2.events, [], "removing the knife role stops the event and resets its flag");
+
+  var r3 = trackEvents([human(personBox), knife(closeKnife)], withKnife, r2.state);
+  assert.deepStrictEqual(r3.events, [{ type: "danger", message: "Holding a knife detected" }], "re-adding the role with the reset flag fires fresh, not stuck quiet");
+
+  console.log("testRoleRemovalResetsFlagsInsteadOfMisfiring passed");
+}
+
+function testTrackIdentityAcrossFramesAndGaps() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var boxA = [0.1, 0.1, 0.2, 0.3];
+  var boxB = [0.7, 0.7, 0.8, 0.9];
+
+  var r1 = trackEvents([human(boxA)], config, { humans: [] });
+  var idA = r1.byIndex[0].trackId;
+
+  var r2 = trackEvents([], config, r1.state);
+  assert.deepStrictEqual(r2.state.humans, [], "a person leaving frame is dropped, not kept indefinitely");
+
+  var r3 = trackEvents([human(boxB)], config, r2.state);
+  var idB = r3.byIndex[0].trackId;
+  assert.notStrictEqual(idA, idB, "a new sighting after a gap gets a new track, not the old identity");
+
+  var boxA2 = [0.1, 0.11, 0.2, 0.31];
+  var boxB2 = [0.7, 0.71, 0.8, 0.91];
+  var r4 = trackEvents([human(boxA), human(boxB)], config, { humans: [] });
+  var trackA = r4.byIndex[0].trackId, trackB = r4.byIndex[1].trackId;
+  assert.notStrictEqual(trackA, trackB, "two people in one frame get distinct tracks");
+  var r5 = trackEvents([human(boxA2), human(boxB2)], config, r4.state);
+  assert.strictEqual(r5.byIndex[0].trackId, trackA, "a small move keeps the same track for the nearer match");
+  assert.strictEqual(r5.byIndex[1].trackId, trackB, "and likewise for the other person");
+
+  console.log("testTrackIdentityAcrossFramesAndGaps passed");
+}
+
+testMovementFiresOnceAndRearms();
+testFallingHysteresis();
+testGettingUpFromBed();
+testGettingUpFromBedRequiresBothRolesAndAZone();
+testKnifeProximity();
+testRoleRemovalResetsFlagsInsteadOfMisfiring();
+testTrackIdentityAcrossFramesAndGaps();
+console.log("All detect.test.js checks passed");

@@ -22,6 +22,7 @@ SPEECH = {
 VISION = {
     "describe": ("cli.vision", "run"),
     "extract": ("cli.vision", "run"),
+    "camera": ("cli.vision", "run"),
     "finetune": ("model.mirage_finetune", "finetune_main"),
     "build": ("model.mirage_finetune", "build_main"),
 }

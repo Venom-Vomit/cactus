@@ -49,8 +49,10 @@ function testFallingHysteresis() {
   assert.deepStrictEqual(r1.events, []);
   state = r1.state;
 
+  state = trackEvents([human(fallen)], config, state).state;
+  state = trackEvents([human(fallen)], config, state).state;
   var r2 = trackEvents([human(fallen)], config, state);
-  assert.deepStrictEqual(r2.events, [{ type: "falling", message: "Falling down detected" }], "fires crossing below the fall threshold");
+  assert.deepStrictEqual(r2.events, [{ type: "falling", message: "Falling down detected" }], "fires once confirmed by consecutive low-ratio frames");
   state = r2.state;
 
   var r3 = trackEvents([human(fallen)], config, state);
@@ -65,10 +67,40 @@ function testFallingHysteresis() {
   assert.deepStrictEqual(r5.events, [], "recovering to upright re-arms silently, no alert on clearing");
   state = r5.state;
 
+  state = trackEvents([human(fallen)], config, state).state;
+  state = trackEvents([human(fallen)], config, state).state;
   var r6 = trackEvents([human(fallen)], config, state);
-  assert.deepStrictEqual(r6.events, [{ type: "falling", message: "Falling down detected" }], "fires again once re-armed");
+  assert.deepStrictEqual(r6.events, [{ type: "falling", message: "Falling down detected" }], "fires again once re-armed and re-confirmed");
 
   console.log("testFallingHysteresis passed");
+}
+
+function testFallingRequiresConsecutiveFrames() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var state = { humans: [] };
+
+  var upright = [0.45, 0.3, 0.55, 0.7];  // ratio=4.0
+  var fallen = [0.3, 0.45, 0.7, 0.55];   // ratio=0.25
+
+  var r1 = trackEvents([human(upright)], config, state);
+  state = r1.state;
+
+  var r2 = trackEvents([human(fallen)], config, state);
+  assert.deepStrictEqual(r2.events, [], "one low-ratio frame alone must not fire - could be bending, not a fall");
+  state = r2.state;
+
+  var r3 = trackEvents([human(upright)], config, state);
+  assert.deepStrictEqual(r3.events, [], "recovering before confirmation cancels it silently");
+  state = r3.state;
+
+  var r4 = trackEvents([human(fallen)], config, state);
+  var r5 = trackEvents([human(fallen)], config, r4.state);
+  assert.deepStrictEqual(r5.events, [], "still only two consecutive low-ratio frames - not confirmed yet");
+  var r6 = trackEvents([human(fallen)], config, r5.state);
+  assert.deepStrictEqual(r6.events, [{ type: "falling", message: "Falling down detected" }],
+    "fires once three consecutive frames confirm it");
+
+  console.log("testFallingRequiresConsecutiveFrames passed");
 }
 
 function testGettingUpFromBed() {
@@ -197,6 +229,7 @@ function testTrackIdentityAcrossFramesAndGaps() {
 
 testMovementFiresOnceAndRearms();
 testFallingHysteresis();
+testFallingRequiresConsecutiveFrames();
 testGettingUpFromBed();
 testGettingUpFromBedRequiresBothRolesAndAZone();
 testKnifeProximity();

@@ -51,6 +51,7 @@ var TRACK_MATCH_THRESHOLD = 0.2;
 var MOVEMENT_THRESHOLD = 0.03;
 var FALL_RATIO_THRESHOLD = 1.0;
 var UPRIGHT_RATIO_THRESHOLD = 1.3;
+var FALL_STREAK_FRAMES = 3;
 var KNIFE_PROXIMITY_THRESHOLD = 0.15;
 var PULSE_DURATION_MS = 3000;
 
@@ -125,12 +126,19 @@ function trackEvents(objects, config, state) {
     var movingNow = (trackHuman && prev) ? (_dist(centroid, prev.centroid) > MOVEMENT_THRESHOLD) : false;
 
     var wasFallen = prev ? prev.wasFallen : false;
+    var fallenStreak = prev ? prev.fallenStreak : 0;
     var ratio = _aspectRatio(box);
     var fallenNow = wasFallen;
     if (trackHuman) {
-      if (ratio < FALL_RATIO_THRESHOLD) fallenNow = true;
-      else if (ratio > UPRIGHT_RATIO_THRESHOLD) fallenNow = false;
+      if (ratio < FALL_RATIO_THRESHOLD) {
+        fallenStreak += 1;
+        if (fallenStreak >= FALL_STREAK_FRAMES) fallenNow = true;
+      } else if (ratio > UPRIGHT_RATIO_THRESHOLD) {
+        fallenStreak = 0;
+        fallenNow = false;
+      }
     } else {
+      fallenStreak = 0;
       fallenNow = false;
     }
 
@@ -156,6 +164,7 @@ function trackEvents(objects, config, state) {
       centroid: centroid,
       wasMoving: trackHuman ? movingNow : false,
       wasFallen: trackHuman ? fallenNow : false,
+      fallenStreak: trackHuman ? fallenStreak : 0,
       wasInBed: trackBed ? inBedNow : false,
       wasNearKnife: trackKnife ? nearKnifeNow : false,
     });

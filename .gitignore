@@ -96,3 +96,5 @@ needle-ui.*
 *.model
 *.cact
 .worktrees/
+cactus/playground/admin_config.json
+cactus/playground/alert_queue.json

@@ -154,6 +154,23 @@ function renderAlert(evt) {
   while (alertList.children.length > MAX_ALERTS) {
     alertList.removeChild(alertList.lastChild);
   }
+  return row;
+}
+
+function appendEmailStatus(row, status) {
+  var text = status === "sent" ? "email sent"
+    : status === "queued" ? "email queued"
+    : status === "offline" ? "email queued (offline)"
+    : "email not configured";
+  row.appendChild(el("span", "alert-email-status", " · " + text));
+}
+
+function sendAlert(evt) {
+  var row = renderAlert(evt);
+  fetch("/alert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(evt) })
+    .then(function (r) { return r.json(); })
+    .then(function (result) { appendEmailStatus(row, result.email.status); })
+    .catch(function () { appendEmailStatus(row, "offline"); });
 }
 
 function renderRoles() {
@@ -240,7 +257,7 @@ function updateOverlay(objects) {
   var tracked = trackEvents(objects, config, eventState);
   eventState = tracked.state;
   var now = performance.now();
-  tracked.events.forEach(renderAlert);
+  tracked.events.forEach(sendAlert);
   applyPulseUpdates(activePulses, tracked.byIndex, now);
 
   var humanCount = 0, objectCount = 0;

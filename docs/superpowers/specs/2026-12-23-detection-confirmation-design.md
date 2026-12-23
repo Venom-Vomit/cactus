@@ -52,7 +52,7 @@ the rejected one). The chosen approach adds a new filtering stage that
 runs *before* `trackEvents`, and changes nothing inside `trackEvents`
 itself:
 
-```
+```text
 objects (raw, from /describe)
     |
     v

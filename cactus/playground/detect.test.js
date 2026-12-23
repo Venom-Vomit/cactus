@@ -3,9 +3,13 @@
 var assert = require("assert");
 var detect = require("./detect.js");
 var trackEvents = detect.trackEvents;
+var gateObjects = detect.gateObjects;
+var confirmTrack = detect.confirmTrack;
+var rejectTrack = detect.rejectTrack;
 
 function human(box) { return { name: "person", bbox: box }; }
 function knife(box) { return { name: "knife", bbox: box }; }
+function bed(box) { return { name: "bed", bbox: box }; }
 
 function testMovementFiresOnceAndRearms() {
   var config = { roles: { human: ["person"] }, zones: [] };
@@ -227,6 +231,171 @@ function testTrackIdentityAcrossFramesAndGaps() {
   console.log("testTrackIdentityAcrossFramesAndGaps passed");
 }
 
+function testGateBlocksEventsWhilePending() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var eventState = { humans: [] };
+  var boxA = [0.1, 0.1, 0.2, 0.4];
+  var boxB = [0.2, 0.1, 0.3, 0.4];
+
+  var g1 = gateObjects([human(boxA)], config, gateState);
+  assert.strictEqual(g1.pending.length, 1, "new human starts pending");
+  assert.strictEqual(g1.pending[0].role, "human");
+  assert.deepStrictEqual(g1.events, [], "no identified event while pending");
+  gateState = g1.gateState;
+  var t1 = trackEvents(g1.objectsForEvents, config, eventState);
+  assert.deepStrictEqual(t1.events, [], "pending object produces no events on first sighting");
+  eventState = t1.state;
+
+  var g2 = gateObjects([human(boxB)], config, gateState);
+  gateState = g2.gateState;
+  var t2 = trackEvents(g2.objectsForEvents, config, eventState);
+  assert.deepStrictEqual(t2.events, [], "movement while still pending must not fire");
+
+  console.log("testGateBlocksEventsWhilePending passed");
+}
+
+function testConfirmedTrackUnlocksMovementAndIdentifiedEventFiresOnce() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var eventState = { humans: [] };
+  var boxA = [0.1, 0.1, 0.2, 0.4];
+  var boxB = [0.2, 0.1, 0.3, 0.4];
+
+  var g1 = gateObjects([human(boxA)], config, gateState);
+  var trackId = g1.pending[0].trackId;
+  gateState = confirmTrack(g1.gateState, trackId);
+  eventState = trackEvents(g1.objectsForEvents, config, eventState).state;
+
+  var g2 = gateObjects([human(boxA)], config, gateState);
+  assert.deepStrictEqual(g2.events, [{ type: "identified", message: "Human identified" }],
+    "fires once right after confirmation");
+  assert.deepStrictEqual(g2.pending, [], "confirmed track is no longer pending");
+  gateState = g2.gateState;
+  eventState = trackEvents(g2.objectsForEvents, config, eventState).state;
+
+  var g3 = gateObjects([human(boxA)], config, gateState);
+  assert.deepStrictEqual(g3.events, [], "identified event does not repeat");
+  gateState = g3.gateState;
+  eventState = trackEvents(g3.objectsForEvents, config, eventState).state;
+
+  var g4 = gateObjects([human(boxB)], config, gateState);
+  var t4 = trackEvents(g4.objectsForEvents, config, eventState);
+  assert.deepStrictEqual(t4.events, [{ type: "movement", message: "Movement detected" }],
+    "movement fires once the track is confirmed");
+
+  console.log("testConfirmedTrackUnlocksMovementAndIdentifiedEventFiresOnce passed");
+}
+
+function testConfirmedTrackUnlocksFallingWithTheStreakFix() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var eventState = { humans: [] };
+  var upright = [0.45, 0.3, 0.55, 0.7];
+  var fallen = [0.3, 0.45, 0.7, 0.55];
+
+  var g1 = gateObjects([human(upright)], config, gateState);
+  var trackId = g1.pending[0].trackId;
+  gateState = confirmTrack(g1.gateState, trackId);
+  eventState = trackEvents(g1.objectsForEvents, config, eventState).state;
+
+  var g2 = gateObjects([human(upright)], config, gateState);
+  gateState = g2.gateState;
+  eventState = trackEvents(g2.objectsForEvents, config, eventState).state;
+
+  var lastEvents = null;
+  [fallen, fallen, fallen].forEach(function (box) {
+    var g = gateObjects([human(box)], config, gateState);
+    gateState = g.gateState;
+    var t = trackEvents(g.objectsForEvents, config, eventState);
+    eventState = t.state;
+    lastEvents = t.events;
+  });
+  assert.deepStrictEqual(lastEvents, [{ type: "falling", message: "Falling down detected" }],
+    "falling fires once 3 consecutive confirmed low-ratio frames are seen");
+
+  console.log("testConfirmedTrackUnlocksFallingWithTheStreakFix passed");
+}
+
+function testRejectedTrackNeverFiresMovementFallingOrIdentified() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var eventState = { humans: [] };
+  var boxA = [0.1, 0.1, 0.2, 0.4];
+  var boxB = [0.2, 0.1, 0.3, 0.4];
+  var fallen = [0.3, 0.45, 0.7, 0.55];
+
+  var g1 = gateObjects([human(boxA)], config, gateState);
+  var trackId = g1.pending[0].trackId;
+  gateState = rejectTrack(g1.gateState, trackId);
+  eventState = trackEvents(g1.objectsForEvents, config, eventState).state;
+
+  var allEvents = [];
+  var allGateEvents = [];
+  [boxB, boxA, boxB, fallen, fallen, fallen].forEach(function (box) {
+    var g = gateObjects([human(box)], config, gateState);
+    gateState = g.gateState;
+    allGateEvents = allGateEvents.concat(g.events);
+    var t = trackEvents(g.objectsForEvents, config, eventState);
+    eventState = t.state;
+    allEvents = allEvents.concat(t.events);
+  });
+  assert.deepStrictEqual(allEvents, [], "a rejected track never fires movement or falling");
+  assert.deepStrictEqual(allGateEvents, [], "a rejected track never fires an identified event");
+
+  console.log("testRejectedTrackNeverFiresMovementFallingOrIdentified passed");
+}
+
+function testRejectedTrackLeavingGetsFreshPendingOnReentry() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var box = [0.1, 0.1, 0.2, 0.4];
+
+  var g1 = gateObjects([human(box)], config, gateState);
+  var rejectedId = g1.pending[0].trackId;
+  gateState = rejectTrack(g1.gateState, rejectedId);
+
+  var g2 = gateObjects([], config, gateState);
+  assert.deepStrictEqual(g2.gateState.tracks, [], "a track not seen this frame is dropped");
+  gateState = g2.gateState;
+
+  var g3 = gateObjects([human(box)], config, gateState);
+  assert.strictEqual(g3.pending.length, 1, "re-entry gets a fresh pending entry");
+  assert.notStrictEqual(g3.pending[0].trackId, rejectedId, "not the same identity as the rejected one");
+
+  console.log("testRejectedTrackLeavingGetsFreshPendingOnReentry passed");
+}
+
+function testSimultaneousDifferentRolesGetDistinctPendingEntries() {
+  var config = { roles: { human: ["person"], knife: ["knife"] }, zones: [] };
+  var gateState = { tracks: [] };
+
+  var g1 = gateObjects([human([0.1, 0.1, 0.2, 0.4]), knife([0.6, 0.6, 0.65, 0.65])], config, gateState);
+  assert.strictEqual(g1.pending.length, 2, "both get a pending entry");
+  assert.notStrictEqual(g1.pending[0].trackId, g1.pending[1].trackId, "distinct identities");
+  var roles = g1.pending.map(function (p) { return p.role; }).sort();
+  assert.deepStrictEqual(roles, ["human", "knife"]);
+
+  console.log("testSimultaneousDifferentRolesGetDistinctPendingEntries passed");
+}
+
+function testIdentifiedMessageUsesTheMatchedRole() {
+  var config = { roles: { human: ["person"], bed: ["bed"], knife: ["knife"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var bedBox = [0.1, 0.1, 0.5, 0.5];
+  var knifeBox = [0.6, 0.6, 0.65, 0.65];
+
+  var g1 = gateObjects([bed(bedBox), knife(knifeBox)], config, gateState);
+  gateState = confirmTrack(g1.gateState, g1.pending[0].trackId);
+  gateState = confirmTrack(gateState, g1.pending[1].trackId);
+
+  var g2 = gateObjects([bed(bedBox), knife(knifeBox)], config, gateState);
+  var messages = g2.events.map(function (e) { return e.message; }).sort();
+  assert.deepStrictEqual(messages, ["Bed identified", "Knife identified"]);
+
+  console.log("testIdentifiedMessageUsesTheMatchedRole passed");
+}
+
 testMovementFiresOnceAndRearms();
 testFallingHysteresis();
 testFallingRequiresConsecutiveFrames();
@@ -235,4 +404,11 @@ testGettingUpFromBedRequiresBothRolesAndAZone();
 testKnifeProximity();
 testRoleRemovalResetsFlagsInsteadOfMisfiring();
 testTrackIdentityAcrossFramesAndGaps();
+testGateBlocksEventsWhilePending();
+testConfirmedTrackUnlocksMovementAndIdentifiedEventFiresOnce();
+testConfirmedTrackUnlocksFallingWithTheStreakFix();
+testRejectedTrackNeverFiresMovementFallingOrIdentified();
+testRejectedTrackLeavingGetsFreshPendingOnReentry();
+testSimultaneousDifferentRolesGetDistinctPendingEntries();
+testIdentifiedMessageUsesTheMatchedRole();
 console.log("All detect.test.js checks passed");

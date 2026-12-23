@@ -71,6 +71,19 @@ function _dist(a, b) {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
+// Nearest-centroid match against `unclaimed` (mutated: the matched entry
+// is removed). Returns the matched entry, or null if nothing is within
+// TRACK_MATCH_THRESHOLD.
+function _matchNearest(unclaimed, centroid) {
+  var bestIndex = -1, bestDist = Infinity;
+  unclaimed.forEach(function (prev, i) {
+    var d = _dist(centroid, prev.centroid);
+    if (d < bestDist) { bestDist = d; bestIndex = i; }
+  });
+  if (bestIndex === -1 || bestDist > TRACK_MATCH_THRESHOLD) return null;
+  return unclaimed.splice(bestIndex, 1)[0];
+}
+
 function _insideAnyZone(centroid, zones, role) {
   for (var i = 0; i < zones.length; i++) {
     var z = zones[i];
@@ -114,12 +127,7 @@ function trackEvents(objects, config, state) {
   humanEntries.forEach(function (entry) {
     var box = entry.box;
     var centroid = _centroid(box);
-    var bestIndex = -1, bestDist = Infinity;
-    unclaimed.forEach(function (prev, i) {
-      var d = _dist(centroid, prev.centroid);
-      if (d < bestDist) { bestDist = d; bestIndex = i; }
-    });
-    var prev = (bestIndex !== -1 && bestDist <= TRACK_MATCH_THRESHOLD) ? unclaimed.splice(bestIndex, 1)[0] : null;
+    var prev = _matchNearest(unclaimed, centroid);
     var trackId = prev ? prev.trackId : _nextTrackId++;
 
     var wasMoving = prev ? prev.wasMoving : false;
@@ -173,6 +181,76 @@ function trackEvents(objects, config, state) {
   return { state: { humans: updatedHumans }, events: events, byIndex: byIndex };
 }
 
+// --- Detection confirmation gate (sub-project D) ---
+// Sits in front of trackEvents: a newly-seen role match starts "pending"
+// and is hidden from trackEvents (name blanked) until confirmTrack is
+// called. trackEvents never knows this gate exists.
+var _nextGateTrackId = 1;
+
+function _capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+function _blankName(o) {
+  var copy = {};
+  for (var k in o) { if (o.hasOwnProperty(k)) copy[k] = o[k]; }
+  copy.name = "";
+  return copy;
+}
+
+function _setGateStatus(gateState, trackId, status) {
+  var tracks = ((gateState && gateState.tracks) || []).map(function (t) {
+    if (t.trackId !== trackId) return t;
+    return { trackId: t.trackId, role: t.role, centroid: t.centroid, status: status, announced: t.announced };
+  });
+  return { tracks: tracks };
+}
+
+function confirmTrack(gateState, trackId) { return _setGateStatus(gateState, trackId, "confirmed"); }
+function rejectTrack(gateState, trackId) { return _setGateStatus(gateState, trackId, "rejected"); }
+
+// objects: this frame's detected objects (same shape passed to trackEvents).
+// config: {roles, zones} as already used elsewhere.
+// gateState: the previous call's returned `gateState`, or {tracks: []} to start.
+// Returns {gateState, objectsForEvents, pending, events}:
+//   objectsForEvents - same length/order as `objects`; pending/rejected
+//     role matches have their name blanked so trackEvents never sees them.
+//   pending - [{trackId, role}] for tracks awaiting a Yes/No answer now.
+//   events  - [{type: "identified", message}], once per track the frame
+//     it's first seen as confirmed.
+function gateObjects(objects, config, gateState) {
+  var prevTracks = (gateState && gateState.tracks) || [];
+  var unclaimed = prevTracks.slice();
+  var updatedTracks = [];
+  var pending = [];
+  var events = [];
+  var objectsForEvents = objects.slice();
+
+  objects.forEach(function (o, i) {
+    if (!o.bbox || o.bbox.length !== 4) return;
+    var role = roleFor(o.name, config);
+    if (!role) return;
+
+    var centroid = _centroid(o.bbox);
+    var prev = _matchNearest(unclaimed, centroid);
+    var trackId = prev ? prev.trackId : _nextGateTrackId++;
+    var status = prev ? prev.status : "pending";
+    var announced = prev ? prev.announced : false;
+
+    if (status === "confirmed" && !announced) {
+      events.push({ type: "identified", message: _capitalize(role) + " identified" });
+      announced = true;
+    }
+    if (status !== "confirmed") {
+      objectsForEvents[i] = _blankName(o);
+    }
+    if (status === "pending") {
+      pending.push({ trackId: trackId, role: role });
+    }
+    updatedTracks.push({ trackId: trackId, role: role, centroid: centroid, status: status, announced: announced });
+  });
+
+  return { gateState: { tracks: updatedTracks }, objectsForEvents: objectsForEvents, pending: pending, events: events };
+}
+
 function pulseSeverity(type) { return { danger: 3, falling: 2, movement: 1 }[type] || 0; }
 
 // Mutates activePulses ({trackId: {type, expiresAt}}) in place.
@@ -198,6 +276,9 @@ function pulseClassFor(activePulses, trackId, now) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     trackEvents: trackEvents,
+    gateObjects: gateObjects,
+    confirmTrack: confirmTrack,
+    rejectTrack: rejectTrack,
     pulseSeverity: pulseSeverity,
     applyPulseUpdates: applyPulseUpdates,
     pulseClassFor: pulseClassFor,

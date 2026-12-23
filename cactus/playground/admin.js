@@ -11,6 +11,7 @@ var zoneRoleSelect = document.getElementById("zoneRoleSelect");
 var drawZoneBtn = document.getElementById("drawZoneBtn");
 var zoneListUI = document.getElementById("zoneListUI");
 var taggedList = document.getElementById("taggedList");
+var confirmList = document.getElementById("confirmList");
 var alertList = document.getElementById("alertList");
 var saveBtn = document.getElementById("saveBtn");
 var saveHint = document.getElementById("saveHint");
@@ -21,6 +22,7 @@ var drawingZone = false;
 var dragStart = null;
 var config = { roles: {}, zones: [] };
 var eventState = { humans: [] };
+var gateState = { tracks: [] };
 var activePulses = {};
 var MAX_ALERTS = 10;
 
@@ -157,6 +159,21 @@ function renderAlert(evt) {
   return row;
 }
 
+function renderConfirmRows(pending) {
+  confirmList.innerHTML = "";
+  pending.forEach(function (p) {
+    var row = el("div", "side-item confirm-row");
+    row.appendChild(el("span", "", capitalize(p.role) + " detected"));
+    var confirmBtn = el("button", "btn-primary confirm-btn", "Confirm");
+    confirmBtn.addEventListener("click", function () { gateState = confirmTrack(gateState, p.trackId); });
+    var rejectBtn = el("button", "btn-ghost confirm-btn", "Reject");
+    rejectBtn.addEventListener("click", function () { gateState = rejectTrack(gateState, p.trackId); });
+    row.appendChild(confirmBtn);
+    row.appendChild(rejectBtn);
+    confirmList.appendChild(row);
+  });
+}
+
 function appendEmailStatus(row, status) {
   var text = status === "sent" ? "email sent"
     : status === "queued" ? "email queued"
@@ -254,7 +271,12 @@ function updateOverlay(objects) {
   overlay.style.height = rect.height + "px";
   overlay.innerHTML = "";
 
-  var tracked = trackEvents(objects, config, eventState);
+  var gated = gateObjects(objects, config, gateState);
+  gateState = gated.gateState;
+  renderConfirmRows(gated.pending);
+  gated.events.forEach(renderAlert);
+
+  var tracked = trackEvents(gated.objectsForEvents, config, eventState);
   eventState = tracked.state;
   var now = performance.now();
   tracked.events.forEach(sendAlert);
@@ -321,5 +343,6 @@ stopBtn.addEventListener("click", function () {
   hint.textContent = "Start the camera to tag roles against live detections.";
   overlay.innerHTML = "";
   eventState = { humans: [] };
+  gateState = { tracks: [] };
   activePulses = {};
 });

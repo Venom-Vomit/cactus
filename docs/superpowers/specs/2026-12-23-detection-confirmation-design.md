@@ -25,6 +25,16 @@ to participate in event detection or alerting. Until confirmed (or if
 rejected), it's still visible on screen as a normal box — just inert for
 alerting purposes.
 
+Confirming a detection is itself worth a visible record: the moment a
+track is confirmed, an `"<Role> identified"` entry (e.g. "Human
+identified") appears in the same on-screen alert list the existing
+movement/falling/bed/knife alerts already use, on both pages — so the
+admin has one place showing everything that's happened: identifications
+alongside the events those identified objects later trigger. This entry
+is purely visible — it does not send an email (unlike movement/falling/
+danger), since confirming happens routinely and would otherwise spam
+the inbox on every new person or object.
+
 ## Where this runs
 
 Same split as sub-project B: the gate itself is a pure function living in
@@ -97,6 +107,7 @@ Each gate track carries:
   role: "human",
   centroid: [cx, cy],
   status: "pending",   // "pending" | "confirmed" | "rejected"
+  announced: false,    // has its "<Role> identified" event already fired?
 }
 ```
 
@@ -106,7 +117,7 @@ Each gate track carries:
 // objects: this frame's detected objects (same shape passed to trackEvents)
 // config: {roles, zones} as already used elsewhere
 // gateState: the previous call's returned `gateState`, or {tracks: []} to start
-// returns: { gateState, objectsForEvents, pending }
+// returns: { gateState, objectsForEvents, pending, events }
 function gateObjects(objects, config, gateState) { ... }
 ```
 
@@ -123,6 +134,15 @@ function gateObjects(objects, config, gateState) { ... }
   but didn't appear this frame (temporarily undetected) is omitted, same
   logic as a dropped track — it'll either reappear and show up again, or
   get dropped from `gateState` entirely next frame.
+- `events` — array of `{type: "identified", message: "<Role> identified"}`
+  (role capitalized, e.g. `"Human identified"`), one entry per gate track
+  that is `"confirmed"` this frame but whose `announced` flag wasn't set
+  yet. Edge-triggered the same way every `trackEvents` event is: fires
+  once, on the first `gateObjects` call after `confirmTrack` flips the
+  status (confirmation happens asynchronously, outside any frame loop, in
+  response to a UI click — the next frame is what notices the change and
+  reports it). `gateObjects` sets `announced = true` on that track the
+  same call it fires the event, so it never repeats.
 
 ## `confirmTrack` / `rejectTrack`
 
@@ -156,6 +176,15 @@ Each page:
   duplicates or stacks.
 - The box-drawing loop is untouched — it still iterates the original
   `objects`.
+- Feeds `gated.events` into the same `#alertList` the existing
+  movement/falling/bed/knife alerts use, via the existing `renderAlert`
+  helper — but calls it directly, not through `sendAlert`, since
+  `sendAlert` is what posts to `/alert` and triggers email. An
+  `"identified"` entry is on-screen only, same row style and position as
+  every other alert type (reusing `renderAlert`'s existing type-colored
+  `alert-<type>` class — `alert-identified` needs one new CSS rule,
+  since `alert-movement`/`alert-falling`/`alert-danger` already exist but
+  nothing does yet for a type that isn't movement/falling/danger).
 
 ## File structure
 
@@ -175,8 +204,9 @@ Each page:
 - Modify `cactus/playground/admin.html`: add the `#confirmList`
   container in the admin panel, above the existing `#alertList`.
 - Modify `cactus/playground/camera.css`: `.confirm-row` button styling
-  (shared, same reuse pattern as `.alert-email-status` living in
-  `camera.css` and being linked from `admin.html` too).
+  and `.side-item.alert-identified` border color (shared, same reuse
+  pattern as `.alert-email-status` living in `camera.css` and being
+  linked from `admin.html` too).
 
 ## Error handling
 
@@ -221,6 +251,16 @@ existing `trackEvents` tests:
   rejection.
 - Two simultaneous new detections of different roles in the same frame
   each get their own independent pending entry with distinct `trackId`s.
+- `confirmTrack` on a pending human track produces no `events` on the
+  same call (pure state update only); the *next* `gateObjects` call for
+  that track fires exactly one `{type: "identified", message: "Human
+  identified"}`, and the call after that fires nothing more for it
+  (the `announced` flag holds).
+- `rejectTrack` never produces an `"identified"` event, no matter how
+  many subsequent frames that track is visible.
+- Confirming a bed or knife track produces `"Bed identified"` /
+  `"Knife identified"` respectively — proving the message isn't
+  hardcoded to "Human".
 
 All existing `trackEvents` tests continue to pass unmodified — nothing
 about this sub-project should require touching them, since `trackEvents`

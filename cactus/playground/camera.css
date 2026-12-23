@@ -85,4 +85,8 @@
 .obj-box.alert-falling .obj-tag { background: #f0883e; }
 .obj-box.alert-danger .obj-tag { background: #f85149; }
 
+.confirm-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.confirm-btn { padding: 2px 8px; font-size: 11px; }
+.side-item.alert-identified { border-left-color: #8b949e; }
+
 .alert-email-status { color: var(--muted-foreground); font-size: 11px; }

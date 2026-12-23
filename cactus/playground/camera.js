@@ -8,12 +8,14 @@ var zoneOverlay = document.getElementById("zoneOverlay");
 var leftList = document.getElementById("leftList");
 var rightList = document.getElementById("rightList");
 var alertList = document.getElementById("alertList");
+var confirmList = document.getElementById("confirmList");
 var running = false;
 var frameWidth = 0;
 var frameHeight = 0;
 var prevIds = new Set();
 var config = { roles: {}, zones: [] };
 var eventState = { humans: [] };
+var gateState = { tracks: [] };
 var activePulses = {};
 var MAX_ALERTS = 10;
 
@@ -54,6 +56,23 @@ function renderAlert(evt) {
   return row;
 }
 
+function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+function renderConfirmRows(pending) {
+  confirmList.innerHTML = "";
+  pending.forEach(function (p) {
+    var row = el("div", "side-item confirm-row");
+    row.appendChild(el("span", "", capitalize(p.role) + " detected"));
+    var confirmBtn = el("button", "btn-primary confirm-btn", "Confirm");
+    confirmBtn.addEventListener("click", function () { gateState = confirmTrack(gateState, p.trackId); });
+    var rejectBtn = el("button", "btn-ghost confirm-btn", "Reject");
+    rejectBtn.addEventListener("click", function () { gateState = rejectTrack(gateState, p.trackId); });
+    row.appendChild(confirmBtn);
+    row.appendChild(rejectBtn);
+    confirmList.appendChild(row);
+  });
+}
+
 function appendEmailStatus(row, status) {
   var text = status === "sent" ? "email sent"
     : status === "queued" ? "email queued"
@@ -87,7 +106,12 @@ function updateOverlay(objects) {
   leftList.innerHTML = "";
   rightList.innerHTML = "";
 
-  var tracked = trackEvents(objects, config, eventState);
+  var gated = gateObjects(objects, config, gateState);
+  gateState = gated.gateState;
+  renderConfirmRows(gated.pending);
+  gated.events.forEach(renderAlert);
+
+  var tracked = trackEvents(gated.objectsForEvents, config, eventState);
   eventState = tracked.state;
   var now = performance.now();
   tracked.events.forEach(sendAlert);
@@ -190,5 +214,6 @@ stopBtn.addEventListener("click", function () {
   rightList.innerHTML = "";
   prevIds = new Set();
   eventState = { humans: [] };
+  gateState = { tracks: [] };
   activePulses = {};
 });

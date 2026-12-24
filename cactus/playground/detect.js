@@ -72,11 +72,23 @@ function _dist(a, b) {
 }
 
 // Nearest-centroid match against `unclaimed` (mutated: the matched entry
-// is removed). Returns the matched entry, or null if nothing is within
-// TRACK_MATCH_THRESHOLD.
-function _matchNearest(unclaimed, centroid) {
+// is removed). `predicate`, if given, restricts eligible candidates (e.g.
+// same role) - both the sole-candidate shortcut below and the distance
+// search only ever consider entries predicate accepts.
+// If exactly one eligible candidate exists, it's matched unconditionally
+// - there's no ambiguity to resolve, so a big frame-to-frame jump (the
+// camera itself moved, not just the subject) doesn't lose the identity.
+// Otherwise, nearest-within-TRACK_MATCH_THRESHOLD as before.
+function _matchNearest(unclaimed, centroid, predicate) {
+  var eligible = predicate ? unclaimed.filter(predicate) : unclaimed;
+  if (eligible.length === 1) {
+    var only = eligible[0];
+    unclaimed.splice(unclaimed.indexOf(only), 1);
+    return only;
+  }
   var bestIndex = -1, bestDist = Infinity;
   unclaimed.forEach(function (prev, i) {
+    if (predicate && !predicate(prev)) return;
     var d = _dist(centroid, prev.centroid);
     if (d < bestDist) { bestDist = d; bestIndex = i; }
   });
@@ -207,15 +219,27 @@ function _setGateStatus(gateState, trackId, status) {
 function confirmTrack(gateState, trackId) { return _setGateStatus(gateState, trackId, "confirmed"); }
 function rejectTrack(gateState, trackId) { return _setGateStatus(gateState, trackId, "rejected"); }
 
+// Roles with a built-in safety category, shown with distinct styling and
+// (for "danger") an immediate alert on confirmation rather than a plain
+// "identified" log line. Anything not listed here (including custom
+// roles) has no category - categoryForRole returns null for them.
+var _ROLE_CATEGORY = { knife: "danger", pen: "safe", mobile: "safe", bottle: "safe" };
+
+function categoryForRole(role) { return _ROLE_CATEGORY[role] || null; }
+
 // objects: this frame's detected objects (same shape passed to trackEvents).
 // config: {roles, zones} as already used elsewhere.
 // gateState: the previous call's returned `gateState`, or {tracks: []} to start.
-// Returns {gateState, objectsForEvents, pending, events}:
+// Returns {gateState, objectsForEvents, pending, events, byIndex}:
 //   objectsForEvents - same length/order as `objects`; pending/rejected
 //     role matches have their name blanked so trackEvents never sees them.
-//   pending - [{trackId, role}] for tracks awaiting a Yes/No answer now.
-//   events  - [{type: "identified", message}], once per track the frame
-//     it's first seen as confirmed.
+//   pending  - [{trackId, role}] for tracks awaiting a Yes/No answer now.
+//   events   - fires once per track the frame it's first seen confirmed:
+//     {type: "danger", message: "Holding a knife detected"} for role
+//     "knife" (confirming it is itself the danger signal - no human
+//     proximity required); {type: "identified", message: "<Role>
+//     identified"} for every other role.
+//   byIndex  - one entry per `objects` item: null, or {trackId, role, status}.
 function gateObjects(objects, config, gateState) {
   var prevTracks = (gateState && gateState.tracks) || [];
   var unclaimed = prevTracks.slice();
@@ -223,6 +247,7 @@ function gateObjects(objects, config, gateState) {
   var pending = [];
   var events = [];
   var objectsForEvents = objects.slice();
+  var byIndex = objects.map(function () { return null; });
 
   objects.forEach(function (o, i) {
     if (!o.bbox || o.bbox.length !== 4) return;
@@ -230,13 +255,15 @@ function gateObjects(objects, config, gateState) {
     if (!role) return;
 
     var centroid = _centroid(o.bbox);
-    var prev = _matchNearest(unclaimed, centroid);
+    var prev = _matchNearest(unclaimed, centroid, function (t) { return t.role === role; });
     var trackId = prev ? prev.trackId : _nextGateTrackId++;
     var status = prev ? prev.status : "pending";
     var announced = prev ? prev.announced : false;
 
     if (status === "confirmed" && !announced) {
-      events.push({ type: "identified", message: _capitalize(role) + " identified" });
+      events.push(role === "knife"
+        ? { type: "danger", message: "Holding a knife detected" }
+        : { type: "identified", message: _capitalize(role) + " identified" });
       announced = true;
     }
     if (status !== "confirmed") {
@@ -245,10 +272,11 @@ function gateObjects(objects, config, gateState) {
     if (status === "pending") {
       pending.push({ trackId: trackId, role: role });
     }
+    byIndex[i] = { trackId: trackId, role: role, status: status };
     updatedTracks.push({ trackId: trackId, role: role, centroid: centroid, status: status, announced: announced });
   });
 
-  return { gateState: { tracks: updatedTracks }, objectsForEvents: objectsForEvents, pending: pending, events: events };
+  return { gateState: { tracks: updatedTracks }, objectsForEvents: objectsForEvents, pending: pending, events: events, byIndex: byIndex };
 }
 
 function pulseSeverity(type) { return { danger: 3, falling: 2, movement: 1 }[type] || 0; }
@@ -279,6 +307,7 @@ if (typeof module !== "undefined" && module.exports) {
     gateObjects: gateObjects,
     confirmTrack: confirmTrack,
     rejectTrack: rejectTrack,
+    categoryForRole: categoryForRole,
     pulseSeverity: pulseSeverity,
     applyPulseUpdates: applyPulseUpdates,
     pulseClassFor: pulseClassFor,

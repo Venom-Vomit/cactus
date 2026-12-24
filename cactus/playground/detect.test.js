@@ -6,6 +6,7 @@ var trackEvents = detect.trackEvents;
 var gateObjects = detect.gateObjects;
 var confirmTrack = detect.confirmTrack;
 var rejectTrack = detect.rejectTrack;
+var categoryForRole = detect.categoryForRole;
 
 function human(box) { return { name: "person", bbox: box }; }
 function knife(box) { return { name: "knife", bbox: box }; }
@@ -379,21 +380,120 @@ function testSimultaneousDifferentRolesGetDistinctPendingEntries() {
   console.log("testSimultaneousDifferentRolesGetDistinctPendingEntries passed");
 }
 
+function gadget(box) { return { name: "backpack", bbox: box }; }
+
 function testIdentifiedMessageUsesTheMatchedRole() {
-  var config = { roles: { human: ["person"], bed: ["bed"], knife: ["knife"] }, zones: [] };
+  var config = { roles: { human: ["person"], bed: ["bed"], backpack: ["backpack"] }, zones: [] };
   var gateState = { tracks: [] };
   var bedBox = [0.1, 0.1, 0.5, 0.5];
-  var knifeBox = [0.6, 0.6, 0.65, 0.65];
+  var gadgetBox = [0.6, 0.6, 0.65, 0.65];
 
-  var g1 = gateObjects([bed(bedBox), knife(knifeBox)], config, gateState);
+  var g1 = gateObjects([bed(bedBox), gadget(gadgetBox)], config, gateState);
   gateState = confirmTrack(g1.gateState, g1.pending[0].trackId);
   gateState = confirmTrack(gateState, g1.pending[1].trackId);
 
-  var g2 = gateObjects([bed(bedBox), knife(knifeBox)], config, gateState);
+  var g2 = gateObjects([bed(bedBox), gadget(gadgetBox)], config, gateState);
   var messages = g2.events.map(function (e) { return e.message; }).sort();
-  assert.deepStrictEqual(messages, ["Bed identified", "Knife identified"]);
+  assert.deepStrictEqual(messages, ["Backpack identified", "Bed identified"]);
 
   console.log("testIdentifiedMessageUsesTheMatchedRole passed");
+}
+
+function testConfirmingKnifeFiresDangerImmediatelyNotIdentified() {
+  var config = { roles: { knife: ["knife"] }, zones: [] };
+  var gateState = { tracks: [] };
+  var knifeBox = [0.6, 0.6, 0.65, 0.65];
+
+  var g1 = gateObjects([knife(knifeBox)], config, gateState);
+  gateState = confirmTrack(g1.gateState, g1.pending[0].trackId);
+
+  var g2 = gateObjects([knife(knifeBox)], config, gateState);
+  assert.deepStrictEqual(g2.events, [{ type: "danger", message: "Holding a knife detected" }],
+    "confirming a knife fires danger immediately, with no human nearby required");
+  gateState = g2.gateState;
+
+  var g3 = gateObjects([knife(knifeBox)], config, gateState);
+  assert.deepStrictEqual(g3.events, [], "does not repeat every frame");
+
+  console.log("testConfirmingKnifeFiresDangerImmediatelyNotIdentified passed");
+}
+
+function testMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var state = { humans: [] };
+
+  var r1 = trackEvents([human([0.05, 0.05, 0.15, 0.35])], config, state);
+  var id1 = r1.byIndex[0].trackId;
+
+  // A whole-frame jump far past TRACK_MATCH_THRESHOLD (0.2) - as if the
+  // camera itself panned, not the person.
+  var r2 = trackEvents([human([0.7, 0.6, 0.8, 0.9])], config, r1.state);
+  assert.strictEqual(r2.byIndex[0].trackId, id1,
+    "the sole candidate still matches despite a huge jump - nothing else it could be");
+
+  console.log("testMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate passed");
+}
+
+function testGateMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+
+  var g1 = gateObjects([human([0.05, 0.05, 0.15, 0.35])], config, gateState);
+  gateState = confirmTrack(g1.gateState, g1.pending[0].trackId);
+
+  var g2 = gateObjects([human([0.1, 0.1, 0.2, 0.4])], config, gateState);
+  assert.strictEqual(g2.events.length, 1, "confirming fires identified once, as usual");
+  gateState = g2.gateState;
+
+  var g3 = gateObjects([human([0.7, 0.6, 0.8, 0.9])], config, gateState);
+  assert.strictEqual(g3.pending.length, 0, "the confirmed track is not re-prompted after a camera pan");
+  assert.strictEqual(g3.events.length, 0, "and does not re-fire identified either");
+
+  console.log("testGateMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate passed");
+}
+
+function testGateNeverMatchesAcrossDifferentRoles() {
+  var config = { roles: { human: ["person"], knife: ["knife"] }, zones: [] };
+  var gateState = { tracks: [] };
+
+  var g1 = gateObjects([knife([0.5, 0.5, 0.6, 0.6])], config, gateState);
+  var knifeTrackId = g1.pending[0].trackId;
+  gateState = confirmTrack(g1.gateState, knifeTrackId);
+
+  // A human appearing at (almost) the exact spot the confirmed knife was at.
+  var g2 = gateObjects([human([0.5, 0.5, 0.6, 0.6])], config, gateState);
+  assert.strictEqual(g2.pending.length, 1, "a human must never inherit a knife's confirmed track");
+  assert.notStrictEqual(g2.pending[0].trackId, knifeTrackId);
+  assert.strictEqual(g2.pending[0].role, "human");
+
+  console.log("testGateNeverMatchesAcrossDifferentRoles passed");
+}
+
+function testGateByIndexReportsStatusPerObject() {
+  var config = { roles: { human: ["person"] }, zones: [] };
+  var gateState = { tracks: [] };
+
+  var g1 = gateObjects([human([0.1, 0.1, 0.2, 0.4]), { name: "wall", bbox: [0.8, 0.8, 0.9, 0.9] }], config, gateState);
+  assert.strictEqual(g1.byIndex[0].status, "pending");
+  assert.strictEqual(g1.byIndex[0].role, "human");
+  assert.strictEqual(g1.byIndex[1], null, "an object matching no role has no gate entry");
+
+  gateState = confirmTrack(g1.gateState, g1.byIndex[0].trackId);
+  var g2 = gateObjects([human([0.1, 0.1, 0.2, 0.4])], config, gateState);
+  assert.strictEqual(g2.byIndex[0].status, "confirmed");
+
+  console.log("testGateByIndexReportsStatusPerObject passed");
+}
+
+function testCategoryForRole() {
+  assert.strictEqual(categoryForRole("knife"), "danger");
+  assert.strictEqual(categoryForRole("pen"), "safe");
+  assert.strictEqual(categoryForRole("mobile"), "safe");
+  assert.strictEqual(categoryForRole("bottle"), "safe");
+  assert.strictEqual(categoryForRole("human"), null);
+  assert.strictEqual(categoryForRole("bed"), null);
+
+  console.log("testCategoryForRole passed");
 }
 
 testMovementFiresOnceAndRearms();
@@ -411,4 +511,10 @@ testRejectedTrackNeverFiresMovementFallingOrIdentified();
 testRejectedTrackLeavingGetsFreshPendingOnReentry();
 testSimultaneousDifferentRolesGetDistinctPendingEntries();
 testIdentifiedMessageUsesTheMatchedRole();
+testConfirmingKnifeFiresDangerImmediatelyNotIdentified();
+testMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate();
+testGateMatchingSurvivesALargeCameraPanWhenOnlyOneCandidate();
+testGateNeverMatchesAcrossDifferentRoles();
+testGateByIndexReportsStatusPerObject();
+testCategoryForRole();
 console.log("All detect.test.js checks passed");

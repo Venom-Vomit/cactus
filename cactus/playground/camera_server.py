@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import mailer
+from . import mediapipe_assets
 
 _DIR = Path(__file__).parent
 _CONFIG_PATH = _DIR / "admin_config.json"
@@ -15,6 +16,20 @@ _STATIC = {"/": "camera.html", "/camera.html": "camera.html",
 _CTYPE = {".html": "text/html; charset=utf-8",
           ".js": "application/javascript; charset=utf-8",
           ".css": "text/css; charset=utf-8"}
+_MEDIAPIPE_CTYPE = {".mjs": "text/javascript; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
+                    ".wasm": "application/wasm",
+                    ".task": "application/octet-stream"}
+
+
+def _resolve_mediapipe_path(path):
+    base = mediapipe_assets.cache_dir().resolve()
+    candidate = (base / path[len("/mediapipe/"):]).resolve()
+    if candidate != base and base not in candidate.parents:
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
 
 _DEFAULT_CONFIG = {
     "roles": {
@@ -113,6 +128,12 @@ class _Handler(BaseHTTPRequestHandler):
         if path in _STATIC:
             f = _DIR / _STATIC[path]
             self._send(200, f.read_bytes(), _CTYPE[f.suffix])
+        elif path.startswith("/mediapipe/"):
+            f = _resolve_mediapipe_path(path)
+            if f is None:
+                self._send(404, b"not found", "text/plain")
+                return
+            self._send(200, f.read_bytes(), _MEDIAPIPE_CTYPE.get(f.suffix, "application/octet-stream"))
         elif path == "/model":
             self._send(200, json.dumps({"name": self.engine.name}))
         elif path == "/config":
@@ -156,8 +177,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 def main(args):
     engine = Engine(weights=getattr(args, "weights", None))
-    print("cactus mirage camera: downloading and initializing the model...", flush=True)
+    print("cactus mirage camera: downloading and initializing the model and pose assets...", flush=True)
     engine.load()
+    mediapipe_assets.ensure_assets()
     _Handler.engine = engine
     server = ThreadingHTTPServer((args.host, args.port), _Handler)
     print(f"cactus mirage camera ready: http://{args.host}:{args.port}  ({engine.name})", flush=True)

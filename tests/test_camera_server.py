@@ -170,3 +170,56 @@ def test_post_alert_returns_queued_when_send_fails(tmp_path, monkeypatch):
     finally:
         httpd.shutdown()
         thread.join()
+
+
+def test_resolve_mediapipe_path_serves_a_file_inside_the_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.mediapipe_assets, "cache_dir", lambda: tmp_path)
+    (tmp_path / "wasm").mkdir()
+    (tmp_path / "wasm" / "vision_wasm_internal.wasm").write_bytes(b"fake-wasm-bytes")
+    resolved = cs._resolve_mediapipe_path("/mediapipe/wasm/vision_wasm_internal.wasm")
+    assert resolved == (tmp_path / "wasm" / "vision_wasm_internal.wasm").resolve()
+
+
+def test_resolve_mediapipe_path_rejects_traversal_outside_the_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.mediapipe_assets, "cache_dir", lambda: tmp_path)
+    secret = tmp_path.parent / "secret.txt"
+    secret.write_text("nope")
+    assert cs._resolve_mediapipe_path("/mediapipe/../secret.txt") is None
+
+
+def test_resolve_mediapipe_path_returns_none_for_a_missing_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.mediapipe_assets, "cache_dir", lambda: tmp_path)
+    assert cs._resolve_mediapipe_path("/mediapipe/does-not-exist.wasm") is None
+
+
+def test_get_mediapipe_route_serves_a_cached_file_with_the_right_content_type(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.mediapipe_assets, "cache_dir", lambda: tmp_path)
+    (tmp_path / "wasm").mkdir()
+    (tmp_path / "wasm" / "vision_wasm_internal.wasm").write_bytes(b"fake-wasm-bytes")
+    engine = cs.Engine(config_path=tmp_path / "admin_config.json")
+    httpd, thread = _start_server(engine)
+    try:
+        url = f"http://127.0.0.1:{httpd.server_port}/mediapipe/wasm/vision_wasm_internal.wasm"
+        with urllib.request.urlopen(url) as response:
+            assert response.status == 200
+            assert response.read() == b"fake-wasm-bytes"
+            assert response.headers["Content-Type"] == "application/wasm"
+    finally:
+        httpd.shutdown()
+        thread.join()
+
+
+def test_get_mediapipe_route_404s_for_a_missing_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.mediapipe_assets, "cache_dir", lambda: tmp_path)
+    engine = cs.Engine(config_path=tmp_path / "admin_config.json")
+    httpd, thread = _start_server(engine)
+    try:
+        url = f"http://127.0.0.1:{httpd.server_port}/mediapipe/does-not-exist.wasm"
+        try:
+            urllib.request.urlopen(url)
+            assert False, "expected an HTTPError"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        httpd.shutdown()
+        thread.join()

@@ -24,7 +24,6 @@ var config = { roles: {}, zones: [] };
 var eventState = { humans: [] };
 var gateState = { tracks: [] };
 var activePulses = {};
-var MAX_ALERTS = 10;
 
 fetch("/model").then(function (r) { return r.json(); })
   .then(function (data) { document.getElementById("modelName").textContent = data.name; })
@@ -153,9 +152,6 @@ function capitalize(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 function renderAlert(evt) {
   var row = el("div", "side-item alert-" + evt.type, new Date().toLocaleTimeString() + " - " + evt.message);
   alertList.insertBefore(row, alertList.firstChild);
-  while (alertList.children.length > MAX_ALERTS) {
-    alertList.removeChild(alertList.lastChild);
-  }
   return row;
 }
 
@@ -274,7 +270,7 @@ function updateOverlay(objects) {
   var gated = gateObjects(objects, config, gateState);
   gateState = gated.gateState;
   renderConfirmRows(gated.pending);
-  gated.events.forEach(renderAlert);
+  gated.events.forEach(function (e) { e.type === "identified" ? renderAlert(e) : sendAlert(e); });
 
   var tracked = trackEvents(gated.objectsForEvents, config, eventState);
   eventState = tracked.state;
@@ -292,8 +288,11 @@ function updateOverlay(objects) {
 
     var trackedEntry = tracked.byIndex[i];
     var pulseClass = trackedEntry ? pulseClassFor(activePulses, trackedEntry.trackId, now) : "";
+    var gateEntry = gated.byIndex[i];
+    var category = gateEntry && gateEntry.status === "confirmed" ? categoryForRole(gateEntry.role) : null;
+    var categoryClass = category ? " role-" + category : "";
 
-    var div = el("div", "obj-box " + (human ? "human" : "object") + pulseClass);
+    var div = el("div", "obj-box " + (human ? "human" : "object") + pulseClass + categoryClass);
     div.style.left = (box[0] * 100) + "%";
     div.style.top = (box[1] * 100) + "%";
     div.style.width = ((box[2] - box[0]) * 100) + "%";

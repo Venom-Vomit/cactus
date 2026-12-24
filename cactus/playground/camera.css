@@ -90,3 +90,13 @@
 .side-item.alert-identified { border-left-color: #8b949e; }
 
 .alert-email-status { color: var(--muted-foreground); font-size: 11px; }
+
+#alertList { max-height: 320px; overflow-y: auto; }
+
+@keyframes role-danger-flash { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.obj-box.role-danger { border-color: #f85149; border-width: 3px; animation: role-danger-flash 0.5s step-start infinite; }
+.obj-box.role-danger .obj-tag { background: #f85149; font-weight: 700; }
+.obj-box.role-safe { border-color: #3fb950; }
+.obj-box.role-safe .obj-tag { background: #3fb950; }
+.side-item.role-danger { border-left-color: #f85149; font-weight: 700; }
+.side-item.role-safe { border-left-color: #3fb950; }

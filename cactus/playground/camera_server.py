@@ -21,6 +21,9 @@ _DEFAULT_CONFIG = {
         "human": ["person", "human", "man", "woman", "boy", "girl", "child", "face", "people"],
         "bed": ["bed"],
         "knife": ["knife"],
+        "pen": ["pen"],
+        "mobile": ["mobile", "phone", "cell phone", "smartphone"],
+        "bottle": ["bottle"],
     },
     "zones": [],
 }

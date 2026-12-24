@@ -80,3 +80,31 @@ def test_ensure_assets_raises_on_model_checksum_mismatch(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError):
         mediapipe_assets.ensure_assets()
+
+
+def test_ensure_assets_reverifies_and_repairs_a_corrupted_cached_model_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(mediapipe_assets, "cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(mediapipe_assets, "_FILES", {})
+
+    correct_content = b"fake-model-bytes"
+    monkeypatch.setattr(mediapipe_assets, "_MODEL_SHA256", _sha256_hex(correct_content))
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda **kwargs: str(_write_model(tmp_path)))
+
+    # Pre-populate the destination with a corrupted file
+    model_dest = tmp_path / mediapipe_assets._MODEL_FILENAME
+    model_dest.parent.mkdir(parents=True, exist_ok=True)
+    corrupted_content = b"corrupted-model-data"
+    model_dest.write_bytes(corrupted_content)
+
+    # Verify the corrupted file is there before calling ensure_assets
+    assert model_dest.exists()
+    assert model_dest.read_bytes() == corrupted_content
+
+    # Call ensure_assets; it should detect the checksum mismatch and repair it
+    mediapipe_assets.ensure_assets()
+
+    # Verify the corrupted file was replaced with the correct one
+    assert model_dest.read_bytes() == correct_content
+    # Verify no temporary file was left behind
+    tmp_file = model_dest.with_suffix(model_dest.suffix + ".tmp")
+    assert not tmp_file.exists()

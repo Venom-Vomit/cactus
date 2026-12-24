@@ -61,7 +61,15 @@ def ensure_assets():
     if _sha256(cached) != _MODEL_SHA256:
         raise RuntimeError(f"checksum mismatch for {_MODEL_FILENAME}")
     model_dest = base / _MODEL_FILENAME
-    if not model_dest.exists():
+    if not model_dest.exists() or _sha256(model_dest) != _MODEL_SHA256:
         model_dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(cached, model_dest)
+        tmp = model_dest.with_suffix(model_dest.suffix + ".tmp")
+        try:
+            shutil.copyfile(cached, tmp)
+            if _sha256(tmp) != _MODEL_SHA256:
+                raise RuntimeError(f"checksum mismatch for {_MODEL_FILENAME}")
+            tmp.replace(model_dest)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
     return base

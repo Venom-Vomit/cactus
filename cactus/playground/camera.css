@@ -100,3 +100,5 @@
 .obj-box.role-safe .obj-tag { background: #3fb950; }
 .side-item.role-danger { border-left-color: #f85149; font-weight: 700; }
 .side-item.role-safe { border-left-color: #3fb950; }
+
+.side-item.alert-gesture { border-left-color: #d29922; }

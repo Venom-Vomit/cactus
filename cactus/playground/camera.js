@@ -193,6 +193,7 @@ startBtn.addEventListener("click", async function () {
     hint.textContent = "Reading what the camera sees, frame by frame...";
     renderZones();
     loop();
+    window.dispatchEvent(new Event("cactus:camera-started"));
   } catch (err) {
     hint.textContent = "Could not open the camera: " + err.message;
   }
@@ -215,4 +216,5 @@ stopBtn.addEventListener("click", function () {
   eventState = { humans: [] };
   gateState = { tracks: [] };
   activePulses = {};
+  window.dispatchEvent(new Event("cactus:camera-stopped"));
 });

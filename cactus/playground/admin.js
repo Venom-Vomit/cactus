@@ -327,6 +327,7 @@ startBtn.addEventListener("click", async function () {
     hint.textContent = "Tagging live detections...";
     renderZones();
     loop();
+    window.dispatchEvent(new Event("cactus:camera-started"));
   } catch (err) {
     hint.textContent = "Could not open the camera: " + err.message;
   }
@@ -344,4 +345,5 @@ stopBtn.addEventListener("click", function () {
   eventState = { humans: [] };
   gateState = { tracks: [] };
   activePulses = {};
+  window.dispatchEvent(new Event("cactus:camera-stopped"));
 });

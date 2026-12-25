@@ -11,6 +11,7 @@ _QUEUE_PATH = _DIR / "alert_queue.json"
 _STATIC = {"/": "camera.html", "/camera.html": "camera.html",
            "/camera.js": "camera.js", "/camera.css": "camera.css", "/style.css": "style.css",
            "/detect.js": "detect.js",
+           "/pose_events.js": "pose_events.js", "/pose.js": "pose.js",
            "/admin": "admin.html", "/admin.html": "admin.html",
            "/admin.js": "admin.js", "/admin.css": "admin.css"}
 _CTYPE = {".html": "text/html; charset=utf-8",
